@@ -168,6 +168,21 @@ guest store outputs can be reused, but the resumed run still has to observe
 all three firmware boots and match every executing artifact identity. A disk
 that had already selected the native or rollback phase is not a resume input.
 
+Fresh-seed QEMU/KVM run `20261129T082018-native-rebuild-test` passed
+**153/153** with zero failures or skips in 3868.818 seconds, on one vCPU. The
+image staged no kernel or bootloader source tree, vendor directory or rust-src.
+The guest fetched the pinned trees with `git` over HTTPS, applied the patches
+with `git apply`, downloaded rust-src and every crate against its pinned hash,
+and evaluated each recipe and the whole system with time limits. It then built
+the bootloader, kernel, initfs and system, installed both EFI executables, and
+passed all nine executing identity checks across seed, native and rollback
+boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-guest-sources-14-20261129/`.
+
+With four vCPUs, Redox under QEMU/KVM froze during full-system evaluation in
+five runs (every vCPU busy, no console output or disk writes, at 8 and 12 GiB),
+so the proof runs on one vCPU. Builds already use one Cargo job.
+
 Fresh-seed Cloud Hypervisor run `20261126T144640-native-rebuild-test` passed
 **140/140** with zero failures or skips in 5138.709 seconds, without
 `--resume-disk`. Before rebuilding, the guest killed a builder after it wrote
