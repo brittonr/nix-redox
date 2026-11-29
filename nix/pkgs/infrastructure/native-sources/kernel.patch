@@ -620,6 +620,40 @@ diff -r a/src/scheme/proc.rs b/src/scheme/proc.rs
              // TODO: Find a better way to switch address spaces, since they also require switching
              // the instruction and stack pointer. Maybe remove `<pid>/regs` altogether and replace it
              // with `<pid>/ctx`
+diff -r a/src/sync/ordered.rs b/src/sync/ordered.rs
+--- a/src/sync/ordered.rs
++++ b/src/sync/ordered.rs
+@@ -555,7 +555,29 @@
+ 
+     // Unsafe due to not using token, currently required by context::switch
+     pub unsafe fn write_arc(self: &Arc<Self>) -> ArcRwLockWriteGuard<L, T> {
+-        core::mem::forget(self.inner.write());
++        // Like `write`, keep acknowledging TLB shootdowns while spinning: the
++        // holder may be waiting for an address space whose writer is waiting
++        // for this CPU's acknowledgement.
++        #[cfg(feature = "busy_panic")]
++        let mut i = DEADLOCK_SPIN_CAP;
++        let mut my_percpu = None;
++        let guard = loop {
++            if let Some(guard) = self.inner.try_write() {
++                break guard;
++            }
++            my_percpu
++                .get_or_insert_with(PercpuBlock::current)
++                .maybe_handle_tlb_shootdown();
++            core::hint::spin_loop();
++            #[cfg(feature = "busy_panic")]
++            {
++                i -= 1;
++                if i == 0 {
++                    panic!("Deadlock at write_arc may have triggered")
++                }
++            }
++        };
++        core::mem::forget(guard);
+         ArcRwLockWriteGuard {
+             rwlock: self.clone(),
+         }
 diff -r a/src/syscall/process.rs b/src/syscall/process.rs
 --- a/src/syscall/process.rs
 +++ b/src/syscall/process.rs

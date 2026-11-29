@@ -179,9 +179,23 @@ passed all nine executing identity checks across seed, native and rollback
 boots. Capture:
 `/var/tmp/redox-self-hosting-captures/native-guest-sources-14-20261129/`.
 
-With four vCPUs, Redox under QEMU/KVM froze during full-system evaluation in
-five runs (every vCPU busy, no console output or disk writes, at 8 and 12 GiB),
-so the proof runs on one vCPU. Builds already use one Cargo job.
+With four vCPUs, Redox under QEMU/KVM used to freeze during full-system
+evaluation (every vCPU busy, no console output or disk writes, at 8 and 12 GiB).
+gdb on the frozen guest showed a four-CPU cycle. CPU1, in `mmap`, held address
+space X's write lock and waited in `Flusher::flush` for TLB shootdown
+acknowledgements. CPU2, in `direct_switch_to`, spun in `RwLock::write_arc` on a
+scheme daemon's context lock. CPU3 held that context lock and waited to read
+the daemon's address space Y. CPU0, in `capture_user`, held Y's write lock and
+waited for X. Kernel code runs with interrupts off, and `write_arc` was the
+only blocking lock that did not poll `maybe_handle_tlb_shootdown` while
+spinning, so CPU2 never acknowledged CPU1.
+`nix/pkgs/patches/patch-kernel-write-arc-tlb-shootdown.patch` makes it poll.
+The same hunk is in the guest's `native-sources/kernel.patch`. With the patch,
+fresh-seed QEMU/KVM run `20261129T132345-native-rebuild-test` on four vCPUs
+and a 6 GiB guest passed `guest-eval-system` in under a minute. The whole
+three-boot proof passed **153/153** with zero failures or skips in 6353.727
+seconds. The proof runs on four vCPUs again; builds still use one Cargo job.
+Capture: `/var/tmp/redox-self-hosting-captures/20261129T132345-native-rebuild-test/`.
 
 Fresh-seed Cloud Hypervisor run `20261126T144640-native-rebuild-test` passed
 **140/140** with zero failures or skips in 5138.709 seconds, without
