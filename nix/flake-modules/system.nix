@@ -628,6 +628,7 @@ let
         "sources/default.nix",
         "sources/cargo-vendor.nix",
         "sources/kernel.patch",
+        "sources/guest.nix",
         "sources/bootloader.patch",
         "sources/rust-src-Cargo.lock",
         "sources/pins.json",
@@ -927,7 +928,10 @@ let
     diskImage = nativeRebuildTestSystem.diskImage;
     inherit bootloader;
     memoryMB = 8192;
-    cpus = 4;
+    # With 4 vCPUs under QEMU/KVM, Redox freezes (every vCPU spinning, no
+    # progress) while Snix evaluates the full native system graph. One vCPU
+    # completes it; builds already run with CARGO_BUILD_JOBS=1.
+    cpus = 1;
     defaultTimeout = 14400;
     # The seed fetches pinned bootloader sources and crates over SLiRP.
     qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";

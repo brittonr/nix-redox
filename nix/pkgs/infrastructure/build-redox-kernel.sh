@@ -2,11 +2,12 @@
 # Builder script for rebuilding the Redox kernel on Redox OS.
 # Called by snix build --file build.nix as a Nix derivation builder.
 #
-# Expects:
-#   $out    — Nix output path (set by snix)
-#   $TMPDIR — writable temp directory (set by snix)
-#   Source bundle at /usr/src/native-kernel-rebuild/kernel
-#   Rust stdlib sources at /usr/src/native-kernel-rebuild/rust-src/library
+# Expects (from build.nix, prepared in the guest from pinned upstream sources):
+#   $out        — Nix output path (set by snix)
+#   $TMPDIR     — writable temp directory (set by snix)
+#   $source     — patched kernel source tree
+#   $vendor     — vendored crates.io dependencies, including build-std's
+#   $rustSource — pristine rust-src (`library/` for -Z build-std)
 
 set -e
 
@@ -61,13 +62,13 @@ export RAYON_NUM_THREADS=4
 export RUST_BACKTRACE=1
 export AR="${NIX_AR:?}"
 export CC="${NIX_CC:?}"
-export RUST_SRC_PATH="${rustSource:-/usr/src/native-kernel-rebuild/rust-src}/library"
+export RUST_SRC_PATH="${rustSource:?}/library"
 # The source bundle prints this compile-time ID from the executing kernel.
 export REDOX_BOOT_PROOF_ID="$out"
 export CARGO_TERM_PROGRESS_WHEN="${CARGO_TERM_PROGRESS_WHEN:-always}"
 export CARGO_TERM_PROGRESS_WIDTH="${CARGO_TERM_PROGRESS_WIDTH:-80}"
 
-kernel_source="${source:-/usr/src/native-kernel-rebuild/kernel}"
+kernel_source="${source:?}"
 kernel_dir="$TMPDIR/kernel"
 cp -r "$kernel_source" "$kernel_dir"
 chmod -R u+w "$kernel_dir"
@@ -84,7 +85,7 @@ cat >"$CARGO_HOME/config.toml" <<CFG
 replace-with = "vendored-sources"
 
 [source.vendored-sources]
-directory = "$kernel_source/vendor"
+directory = "${vendor:?}"
 
 [net]
 offline = true
@@ -110,17 +111,9 @@ case "$rustlib_meta" in
 esac
 cp -r "$rustlib_src/." "$custom_sysroot/lib/rustlib/"
 rm -rf "$custom_sysroot/lib/rustlib/src/rust"
-cp -r "${rustSource:-/usr/src/native-kernel-rebuild/rust-src}" "$custom_sysroot/lib/rustlib/src/rust"
+cp -r "$rustSource" "$custom_sysroot/lib/rustlib/src/rust"
 chmod -R u+w "$custom_sysroot/lib/rustlib/src/rust"
-# The staged bootstrap manifests use guest-visible absolute paths. Retarget
-# only our private copy so the native graph reads its snapshotted source input.
 export RUST_SRC_PATH="$custom_sysroot/lib/rustlib/src/rust/library"
-shopt -s globstar
-for manifest in "$RUST_SRC_PATH"/**/Cargo.toml; do
-  manifest_text=$(cat "$manifest")
-  printf '%s\n' "${manifest_text//\/usr\/src\/native-kernel-rebuild\/rust-src/$custom_sysroot/lib/rustlib/src/rust}" >"$manifest"
-done
-shopt -u globstar
 
 echo "[build-redox-kernel] real_sysroot=$real_sysroot" >&2
 echo "[build-redox-kernel] rustlib_src=$rustlib_src" >&2

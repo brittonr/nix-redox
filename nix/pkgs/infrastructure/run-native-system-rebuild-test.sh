@@ -330,15 +330,18 @@ RUST
   phase=source-fetch-preflight
   require guest-git-https bounded 300 git ls-remote \
     "$(json_value /usr/src/native-kernel-rebuild/sources/pins.json m.bootloader.url)" HEAD
-  local sources='let k = /usr/src/native-kernel-rebuild; in import (k + "/sources") {
-      system = "x86_64-unknown-redox";
-      tools = import (k + "/stage0-tools.nix");
-      pins = builtins.fromJSON (builtins.readFile (k + "/sources/pins.json"));
-    }' part
+  local sources='import /usr/src/native-kernel-rebuild/sources/guest.nix' part
   # One bounded step per source so a stall names the fetch or patch it is in.
   for part in bootloaderVendor bootloader kernelVendor kernel; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
+  # Evaluate each graph piece, then the whole system, before the long build.
+  local recipe
+  for recipe in kernel bootloader; do
+    require "guest-eval-$recipe" bounded 900 "$SNIX" eval --raw \
+      --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
+  done
+  require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild

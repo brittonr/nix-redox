@@ -3,11 +3,7 @@
 
 let
   tools = import ../stage0-tools.nix;
-  sources = import ../sources {
-    system = "x86_64-unknown-redox";
-    inherit tools;
-    pins = builtins.fromJSON (builtins.readFile ../sources/pins.json);
-  };
+  sources = import ../sources/guest.nix;
 in
 derivation {
   name = "redox-bootloader-native-rebuild";

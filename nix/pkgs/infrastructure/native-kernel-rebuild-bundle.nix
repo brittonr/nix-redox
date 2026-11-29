@@ -37,6 +37,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./build-redox-bootloader.sh} $out/bootloader/build-redox-bootloader.sh
   cp ${./build-redox-bootloader.nix} $out/bootloader/build.nix
   cp ${./native-sources/default.nix} $out/sources/default.nix
+  cp ${./native-sources/guest.nix} $out/sources/guest.nix
   cp ${./native-sources/cargo-vendor.nix} $out/sources/cargo-vendor.nix
   cp ${./native-sources/kernel.patch} $out/sources/kernel.patch
   cp ${./native-sources/bootloader.patch} $out/sources/bootloader.patch
