@@ -462,6 +462,10 @@ let
     lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
     inherit (sharedEnv.config) rustNightlyDate;
   };
+  # QEMU user-mode NIC for guests that fetch pinned sources. The runner's
+  # --source-mirror replaces REDOX_NETDEV with a restricted network that
+  # reaches only a local mirror.
+  guestSourceNetArgs = "-netdev \${REDOX_NETDEV:-user,id=net0} -device e1000,netdev=net0";
 
   nativeKernelRebuildBundle = import ../pkgs/infrastructure/native-kernel-rebuild-bundle.nix {
     inherit pkgs lib redoxTarget;
@@ -820,7 +824,7 @@ let
     # it; a 4h budget cut the 2026-10-26 run off inside source-rebuild.
     defaultTimeout = 21600;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
   };
   selfHostingTest = wrapFunctionalTest {
     base = selfHostingTestRaw;
@@ -840,7 +844,7 @@ let
     cpus = 4;
     defaultTimeout = 25200;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
   };
   snixSecondBuildTest = wrapFunctionalTest {
     base = snixSecondBuildTestRaw;
@@ -865,7 +869,7 @@ let
     # completion from a real hang.
     defaultTimeout = 9000;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
   };
   snixCompileTest = wrapFunctionalTest {
     base = snixCompileTestRaw;
@@ -892,7 +896,7 @@ let
     # 4 sandbox builds, ~2 min each, after the guest assembles the Snix
     # vendor directory over SLiRP for the proc-macro fixture.
     defaultTimeout = 2400;
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
   };
   snixSandboxTest = wrapFunctionalTest {
     base = snixSandboxTestRaw;
@@ -936,7 +940,7 @@ let
     cpus = 4;
     defaultTimeout = 3600;
     # The guest fetches pinned bootloader sources and crates over SLiRP.
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
   };
   kernelRebuildTest = wrapFunctionalTest {
     base = kernelRebuildTestRaw;
@@ -967,7 +971,7 @@ let
     cpus = 4;
     defaultTimeout = 14400;
     # The seed fetches pinned bootloader sources and crates over SLiRP.
-    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
+    qemuExtraArgs = guestSourceNetArgs;
     nativeBootProof = {
       seedIdentities = {
         kernel = toString nativeBootProofArtifacts.kernel;
@@ -1319,6 +1323,14 @@ in
     redox-native-rebuild-test = nativeRebuildTestSystem.diskImage;
     redox-native-seed = nativeSeedSystem.diskImage;
     native-rebuild-test = nativeRebuildTest;
+    # `nix run .#native-source-mirror -- DIR`, then `--source-mirror DIR`.
+    native-source-mirror = import ../pkgs/infrastructure/native-source-mirror.nix {
+      inherit pkgs;
+      bundles = [
+        nativeKernelRebuildBundle
+        snixSourceBundle
+      ];
+    };
 
     redox-snix-compile-test = snixCompileTestSystem.diskImage;
     snix-compile-test = snixCompileTest;

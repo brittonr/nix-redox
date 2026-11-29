@@ -71,6 +71,11 @@ let
                           export CARGO_INCREMENTAL=0
                           export RAYON_NUM_THREADS=4
                           export RUST_BACKTRACE=1
+                          # --source-mirror: pristine sources at 10.0.2.100 only.
+                          if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+                            export REDOX_SOURCE_MIRROR=http://10.0.2.100
+                            echo "FUNC_TEST:guest-source-mirror:PASS"
+                          fi
                           rm -f /tmp/.cc-wrapper-raw-args /tmp/.cc-wrapper-stderr /tmp/.cc-wrapper-shared-cmd /tmp/.cc-wrapper-last-err /tmp/snix-compile-output /tmp/snix-compile-err /tmp/snix-rustc.log 2>/dev/null
                           : > /tmp/snix-compile-output
                           : > /tmp/snix-compile-err

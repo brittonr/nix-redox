@@ -328,8 +328,16 @@ RUST
     return 124
   }
   phase=source-fetch-preflight
-  require guest-git-https bounded 300 git ls-remote \
-    "$(json_value /usr/src/native-kernel-rebuild/sources/pins.json m.bootloader.url)" HEAD
+  # A runner started with --source-mirror serves pristine sources at
+  # 10.0.2.100 and blocks every other address; the recipes read this variable.
+  local upstream_git
+  upstream_git=$(json_value /usr/src/native-kernel-rebuild/sources/pins.json m.bootloader.url)
+  if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+    export REDOX_SOURCE_MIRROR=http://10.0.2.100
+    upstream_git=$REDOX_SOURCE_MIRROR/${upstream_git#https://}
+    pass guest-source-mirror
+  fi
+  require guest-git-https bounded 300 git ls-remote "$upstream_git" HEAD
   local sources='import /usr/src/native-kernel-rebuild/sources/guest.nix' part
   # One bounded step per source so a stall names the fetch or patch it is in.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools; do

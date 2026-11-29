@@ -208,6 +208,11 @@ if [ -n "$network_address" ]; then
 else
   echo "FUNC_TEST:guest-network-address:FAIL:no DHCP address on eth0"
 fi
+# With --source-mirror the runner serves pristine sources at 10.0.2.100 only.
+if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+  export REDOX_SOURCE_MIRROR=http://10.0.2.100
+  echo "FUNC_TEST:guest-source-mirror:PASS"
+fi
 
 echo "--- kernel native rebuild: snix build --file ---"
 if run_snix_build \

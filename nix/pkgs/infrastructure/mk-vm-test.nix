@@ -55,6 +55,7 @@ let
     TAIL_PID=""
     MONITOR_PID=""
     SERIAL_PID=""
+    MIRROR_PID=""
     RUN_START_MS=$(ms_now)
     cleanup() {
       TEST_EXIT_STATUS=$?
@@ -76,6 +77,10 @@ let
       if [ -n "''${SERIAL_PID:-}" ]; then
         kill "$SERIAL_PID" 2>/dev/null || true
         wait "$SERIAL_PID" 2>/dev/null || true
+      fi
+      if [ -n "''${MIRROR_PID:-}" ]; then
+        kill "$MIRROR_PID" 2>/dev/null || true
+        wait "$MIRROR_PID" 2>/dev/null || true
       fi
       {
         echo "test_exit_status=$TEST_EXIT_STATUS"
@@ -464,6 +469,8 @@ in
         ${lib.optionalString (
           nativeBootProof != null
         ) ''echo "  --resume-disk IMG Start boot 0 from a copy of a stopped seed-phase proof disk"''}
+        echo "  --source-mirror DIR"
+        echo "                 Serve DIR as the guest's only upstream (QEMU, no internet)"
         echo "  --filter PAT   Only report tests matching pattern (substring match)"
         echo "  --stop-after-script NAME"
         echo "                 Stop after script banner NAME completes"
@@ -486,6 +493,10 @@ in
               [ $# -ge 2 ] || { echo "ERROR: --resume-disk requires an image" >&2; exit 2; }
               RESUME_DISK="$2"; shift 2 ;;
           ''}
+          --source-mirror)
+            [ $# -ge 2 ] || { echo "ERROR: --source-mirror requires a directory" >&2; exit 2; }
+            [ -f "$2/redox-source-mirror" ] || { echo "ERROR: $2 is not a source mirror (no redox-source-mirror marker)" >&2; exit 2; }
+            SOURCE_MIRROR=$(realpath -- "$2"); shift 2 ;;
           --filter)  TEST_FILTER="$2"; shift 2 ;;
           --stop-after-script) STOP_AFTER_SCRIPT="$2"; shift 2 ;;
           --verbose) VERBOSE=1; shift ;;
@@ -526,6 +537,16 @@ in
       echo "  Timeout: ''${TIMEOUT}s"
       echo "  Image:   $(du -h "$IMAGE" | cut -f1)"
       echo ""
+      # An offline run: the guest reaches only this mirror, at 10.0.2.100.
+      # Recipes read REDOX_SOURCE_MIRROR (set by the guest test scripts).
+      if [ -n "''${SOURCE_MIRROR:-}" ]; then
+        MIRROR_PORT=$(${pkgs.python3}/bin/python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+        ${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 --directory "$SOURCE_MIRROR" "$MIRROR_PORT" \
+          > "$WORK_DIR/source-mirror.log" 2>&1 &
+        MIRROR_PID=$!
+        REDOX_NETDEV="user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:80-tcp:127.0.0.1:$MIRROR_PORT"
+        echo "  Mirror:  $SOURCE_MIRROR (guest http://10.0.2.100, no other network)"
+      fi
 
       # === Launch VM (also reused by each cold firmware restart) ===
       launch_vm() {

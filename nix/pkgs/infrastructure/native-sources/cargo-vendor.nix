@@ -12,7 +12,8 @@
 #
 # The result carries `cargoConfig`: the Cargo source replacement for crates.io
 # and every vendored git source.
-{ system, bash, uutils, snix }:
+# `upstream` maps an https:// URL to where it is fetched (an optional mirror).
+{ system, bash, uutils, snix, upstream ? (url: url) }:
 { name, lockFiles, stagedLocks ? [ ], vendorGit ? true }:
 let
   registry = "registry+https://github.com/rust-lang/crates.io-index";
@@ -41,7 +42,7 @@ let
       url = builtins.elemAt m 0;
       kind = builtins.elemAt m 2;
       value = decode (builtins.elemAt m 3);
-      tree = builtins.fetchGit { url = builtins.elemAt m 0; rev = builtins.elemAt m 4; };
+      tree = builtins.fetchGit { url = upstream (builtins.elemAt m 0); rev = builtins.elemAt m 4; };
     };
 
   # Like `cargo vendor`: the crate is the checkout root or a workspace member.
@@ -71,7 +72,7 @@ let
     name = "${id p}.crate";
     system = "builtin";
     builder = "builtin:fetchurl";
-    url = "https://static.crates.io/crates/${p.name}/${id p}.crate";
+    url = upstream "https://static.crates.io/crates/${p.name}/${id p}.crate";
     outputHashMode = "flat";
     outputHashAlgo = "sha256";
     outputHash = p.checksum;
@@ -121,4 +122,12 @@ else vendor // {
     [source.vendored-sources]
     directory = "${vendor}"
   '' + builtins.concatStringsSep "" (map gitReplacement gitSources);
+  # Upstream locations a mirror must provide (mirror.nix).
+  mirrorSources = {
+    git = map (source: { url = (git source).url; rev = builtins.elemAt (parseGit source) 4; }) gitSources;
+    files = map (p: {
+      url = "https://static.crates.io/crates/${p.name}/${id p}.crate";
+      sha256 = p.checksum;
+    }) crates;
+  };
 }

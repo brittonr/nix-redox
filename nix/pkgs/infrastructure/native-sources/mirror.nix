@@ -1,0 +1,27 @@
+# Evaluated on the host (`nix eval --impure --json`) against a staged
+# sources/ directory: the upstream locations a --source-mirror must provide.
+# Builds nothing; host Nix fetches the pinned trees to read their lock files.
+{ sources }:
+let
+  pins = builtins.fromJSON (builtins.readFile (sources + "/pins.json"));
+  set = import sources {
+    system = "x86_64-linux";
+    # Only store-path strings in derivations; nothing here is built.
+    tools = { bash = "/"; uutils = "/"; git = "/"; snix = "/"; };
+    inherit pins;
+  };
+  has = file: builtins.pathExists (sources + "/${file}");
+  # Each bundle stages the inputs of the vendors it uses.
+  vendors =
+    (if has "rust-src-Cargo.lock" then [ set.bootloaderVendor set.kernelVendor ] else [ ])
+    ++ (if has "initfs-tools-Cargo.lock" then [ set.initfsToolsVendor ] else [ ])
+    ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
+  gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);
+in
+{
+  git = map (pin: { inherit (pin) url rev; }) gitPins
+    ++ builtins.concatMap (v: v.mirrorSources.git) vendors;
+  # sha256 is the hex file hash; narHash is the hash of the unpacked tree.
+  files = builtins.concatMap (v: v.mirrorSources.files) vendors
+    ++ [ { inherit (pins.rust-src) url; narHash = pins.rust-src.sha256; } ];
+}

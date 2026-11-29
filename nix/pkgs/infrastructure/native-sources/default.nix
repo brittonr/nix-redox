@@ -2,10 +2,19 @@
 # source bundles from pinned upstream sources. Evaluated by Snix inside Redox;
 # the host supplies only `pins` (from flake.lock), the patches in this
 # directory and, for Snix, snix-redox's own source.
-{ system, tools, pins }:
+{ system, tools, pins, mirror ? null }:
 let
-  vendor = import ./cargo-vendor.nix { inherit system; inherit (tools) bash uutils snix; };
-  fetch = pin: builtins.fetchGit { inherit (pin) url rev narHash; };
+  # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
+  # copy of the upstream layout (bare git repositories, crate and rust-src
+  # files). Pinned hashes keep every output identical to an upstream fetch.
+  upstream = url:
+    if mirror == null then url
+    else mirror + "/" + builtins.substring 8 (builtins.stringLength url - 8) url;
+  vendor = import ./cargo-vendor.nix {
+    inherit system upstream;
+    inherit (tools) bash uutils snix;
+  };
+  fetch = pin: builtins.fetchGit { url = upstream pin.url; inherit (pin) rev narHash; };
 
   # Fetched while building, not while evaluating: Snix downloads, unpacks and
   # checks the NAR hash itself. The hash equals `fetchTarball`'s.
@@ -13,7 +22,7 @@ let
     name = "rust-src-nightly";
     system = "builtin";
     builder = "builtin:fetchurl";
-    inherit (pins.rust-src) url;
+    url = upstream pins.rust-src.url;
     unpack = true;
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
@@ -177,7 +186,7 @@ in
     lockFiles = [ initfsToolsLock ];
   };
 
-  inherit snixProtos snixUpstream;
+  inherit snixProtos snixProtosVendor snixUpstream;
   # snix-redox with the prepared crates as upstream/ and its [patch] edit.
   snixSource = derivation {
     name = "snix-redox-source";
