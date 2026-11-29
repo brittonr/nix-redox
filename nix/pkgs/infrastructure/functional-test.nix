@@ -32,6 +32,7 @@
   enableQemu ? true,
   enableCH ? true,
   nativeBootProof ? null,
+  qemuExtraArgs ? "",
 }:
 
 let
@@ -43,7 +44,7 @@ in
 vmTest.mkVmTest {
   name = "functional-test";
   title = "Redox OS Functional Test Suite";
-  inherit diskImage bootloader defaultTimeout nativeBootProof;
+  inherit diskImage bootloader defaultTimeout nativeBootProof qemuExtraArgs;
   memoryMB = effectiveMemory;
   cpus = effectiveCpus;
   acceleration = vmConfig.acceleration or "auto";

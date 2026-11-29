@@ -490,7 +490,10 @@ fn decompress_reader(
 ///
 /// Strips the top-level directory component (like GitHub release tarballs
 /// where all entries are under `project-v1.0/`).
-fn extract_tar<R: std::io::Read>(reader: R, out: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn extract_tar<R: std::io::Read>(
+    reader: R,
+    out: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let out = std::path::Path::new(out);

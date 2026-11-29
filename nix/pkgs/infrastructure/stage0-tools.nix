@@ -20,4 +20,6 @@ in
   make = tool "gnu-make";
   nasm = tool "redox-nasm";
   sysroot = tool "redox-sysroot";
+  git = tool "redox-git";
+  snix = tool "snix-redox";
 }

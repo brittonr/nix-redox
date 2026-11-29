@@ -132,6 +132,7 @@ in
       enableQemu ? true,
       enableCH ? true,
       nativeBootProof ? null,
+      qemuExtraArgs ? "",
     }:
     import ./functional-test.nix {
       inherit
@@ -147,6 +148,7 @@ in
         enableQemu
         enableCH
         nativeBootProof
+        qemuExtraArgs
         ;
     };
 

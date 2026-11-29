@@ -1,0 +1,26 @@
+# Upstream source pins for guest-side bundle preparation, rendered into the
+# bundle as sources/pins.json. Git revisions and NAR hashes come from
+# flake.lock, so the guest fetches exactly the sources the host build locks.
+{ lock, rustNightlyDate }:
+let
+  locked = input: lock.nodes.${lock.nodes.root.inputs.${input}}.locked;
+  git = input:
+    let l = locked input; in {
+      url = if l.type == "github" then "https://github.com/${l.owner}/${l.repo}.git" else l.url;
+      inherit (l) rev narHash;
+    };
+in
+{
+  bootloader = git "bootloader-src";
+  uefi = git "uefi-src";
+  fdt = git "fdt-src";
+  kernel = git "kernel-src";
+  redox-path = git "redox-path-src";
+  kernel-fdt = git "kernel-fdt-src";
+  # The `rust-src` component of the pinned nightly. Update the hash with
+  # `rustNightlyDate` in redox-env.nix.
+  rust-src = {
+    url = "https://static.rust-lang.org/dist/${rustNightlyDate}/rust-src-nightly.tar.xz";
+    sha256 = "sha256-7a41D9W9A9+l3dE0A1LUqDlpdUXgK2GpqRKGdU+nAkI=";
+  };
+}

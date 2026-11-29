@@ -8,6 +8,9 @@ export CARGO_BUILD_JOBS=1
 export CARGO_INCREMENTAL=0
 export RAYON_NUM_THREADS=4
 export RUST_BACKTRACE=1
+# The bootloader recipe fetches pinned sources and crates inside the guest.
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+export GIT_SSL_CAINFO=$SSL_CERT_FILE
 
 artifact() {
   printf 'FUNC_ARTIFACT:%s:%s\n' "$1" "$2"
@@ -150,11 +153,11 @@ else
   echo "FUNC_TEST:bootloader-build-file-present:FAIL:/usr/src/native-kernel-rebuild/bootloader/build.nix missing"
 fi
 
-if [ -f /usr/src/native-kernel-rebuild/rust-src/library/core/src/lib.rs ]; then
-  echo "FUNC_TEST:rust-src-present:PASS"
-  artifact rust-src /usr/src/native-kernel-rebuild/rust-src/library
+if [ -f /usr/src/native-kernel-rebuild/sources/default.nix ] && [ -f /usr/src/native-kernel-rebuild/sources/pins.json ]; then
+  echo "FUNC_TEST:guest-source-recipes-present:PASS"
+  artifact source-pins /usr/src/native-kernel-rebuild/sources/pins.json
 else
-  echo "FUNC_TEST:rust-src-present:FAIL:/usr/src/native-kernel-rebuild/rust-src/library missing"
+  echo "FUNC_TEST:guest-source-recipes-present:FAIL:/usr/src/native-kernel-rebuild/sources missing"
 fi
 
 if [ -x /bin/snix ]; then
@@ -186,6 +189,24 @@ original_kernel_path=$(extract_boot_path "$current_manifest" kernel)
 original_bootloader_path=$(extract_boot_path "$current_manifest" bootloader)
 original_hostname=$(cat /etc/hostname 2>/dev/null || true)
 proof_hostname="native-kernel-boot-proof"
+
+# Both recipes fetch pinned sources and crates; wait for a DHCP address first.
+network_address=""
+for attempt in $(seq 1 120); do
+  if [ -f /scheme/netcfg/ifaces/eth0/addr/list ]; then
+    network_address=$(cat /scheme/netcfg/ifaces/eth0/addr/list)
+    case "$network_address" in
+    "" | 0.0.0.0* | "Not configured"*) network_address="" ;;
+    *) break ;;
+    esac
+  fi
+  sleep 1
+done
+if [ -n "$network_address" ]; then
+  echo "FUNC_TEST:guest-network-address:PASS"
+else
+  echo "FUNC_TEST:guest-network-address:FAIL:no DHCP address on eth0"
+fi
 
 echo "--- kernel native rebuild: snix build --file ---"
 if run_snix_build \

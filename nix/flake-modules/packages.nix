@@ -1580,6 +1580,7 @@ in
         redoxLib
         modularPkgs
         ;
+      inherit (env) config;
     };
     # Parameterized kernel builder for custom syscall debug variants.
     # Usage: mkKernelSyscallDebug { debugProcesses = ["cargo" "rustc"]; }

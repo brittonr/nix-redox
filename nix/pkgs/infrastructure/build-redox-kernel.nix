@@ -3,6 +3,11 @@
 
 let
   tools = import ../stage0-tools.nix;
+  sources = import ../sources {
+    system = "x86_64-unknown-redox";
+    inherit tools;
+    pins = builtins.fromJSON (builtins.readFile ../sources/pins.json);
+  };
 in
 derivation {
   name = "redox-kernel-native-rebuild";
@@ -18,8 +23,9 @@ derivation {
   NIX_SYSROOT = "${tools.sysroot}";
   NIX_TOOL_PATH = "${tools.rustc}/bin:${tools.llvm}/bin:${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin";
   NIX_LD_LIBRARY_PATH = "${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib";
-  args = [ "--noprofile" "--norc" "${./.}/build-redox-kernel.sh" ];
-  source = ./.;
-  rustSource = ../rust-src;
+  args = [ "--noprofile" "--norc" "${./build-redox-kernel.sh}" ];
+  source = sources.kernel;
+  vendor = sources.kernelVendor;
+  rustSource = sources.rustSource;
   bootstrapInputs = builtins.readFile ../bundle-manifest.json;
 }

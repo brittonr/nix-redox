@@ -1,11 +1,15 @@
 #!/nix/system/profile/bin/bash
-# Real, offline guest acceptance: no bridge, fake boot bytes, or host build step.
+# Real guest acceptance: no bridge, fake boot bytes, or host build step. The
+# seed fetches pinned upstream sources over the network for the rebuild.
 set -Eeuo pipefail
 
 export PATH=/nix/system/profile/bin:/bin:/usr/bin
 export LD_LIBRARY_PATH=/nix/system/profile/lib:/usr/lib/rustc:/lib
 export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RAYON_NUM_THREADS=4
 export RUST_BACKTRACE=1
+# Eval-time fetchGit uses the guest's git; crate downloads use Snix's rustls.
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+export GIT_SSL_CAINFO=$SSL_CERT_FILE
 # Keep isolation enabled by default. The caller may explicitly opt into trusted
 # bootstrap execution using the existing SNIX_NO_SANDBOX=1 escape hatch.
 
@@ -54,7 +58,7 @@ printf 'Native system bootstrap isolation: SNIX_NO_SANDBOX=%s\n' "${SNIX_NO_SAND
 # Pin external commands to immutable package paths before activation swaps the
 # profile. All parsing, assertions and loop control stay in this running Bash.
 if [[ -f $work/tools.sh ]]; then source "$work/tools.sh"; fi
-for cmd in ls mkdir cp cmp cat sleep llvm-readobj; do
+for cmd in ls mkdir cp cmp cat sleep git llvm-readobj; do
   resolved=$(command -v "$cmd") || fatal preflight-tools "missing $cmd"
   while [[ -L $resolved ]]; do
     target=$(link_target "$resolved") || fatal preflight-tools "cannot resolve $resolved"
@@ -178,6 +182,21 @@ NIX
   printf complete >"$marker"
 }
 
+wait_for_network() {
+  local list=/scheme/netcfg/ifaces/eth0/addr/list address attempt
+  for ((attempt = 0; attempt < 120; attempt++)); do
+    if [[ -f $list ]]; then
+      address=$(<"$list")
+      if [[ -n $address && $address != 0.0.0.0* && $address != "Not configured"* ]]; then
+        printf 'Guest network address: %s\n' "$address"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 seed_phase() {
   # Redox uutils does not provide sync. Use the real filesystem fsync operation,
   # compiled with the same offline guest toolchain as the native rebuild.
@@ -264,7 +283,7 @@ RUST
   artifact configuration "$work/config.json"
 
   # Long native compilation is intentionally bounded by the host runner's timeout.
-  # Heartbeats retain observability without reading unbounded compiler logs.
+  # Heartbeats report the latest builder line without reading unbounded logs.
   run_rebuild() {
     local config=$1 label=$2 pid rc=0
     "$SNIX" system rebuild --config "$config" >"$work/$label.out" 2>"$work/$label.err" &
@@ -272,7 +291,11 @@ RUST
     while kill -0 "$pid" 2>/dev/null; do
       sleep 30
       if kill -0 "$pid" 2>/dev/null; then
-        printf '[native-system:%s] elapsed=%ss pid=%s\n' "$label" "$SECONDS" "$pid"
+        # Redox's seed has no tail; keep only the final line in Bash.
+        local last=
+        [[ ! -f $work/$label.err ]] || last=$(<"$work/$label.err")
+        last=${last##*$'\n'}
+        printf '[native-system:%s] elapsed=%ss pid=%s last=%s\n' "$label" "$SECONDS" "$pid" "${last:0:160}"
       fi
     done
     wait "$pid" || rc=$?
@@ -283,6 +306,39 @@ RUST
     fi
     return "$rc"
   }
+  require guest-network-address wait_for_network
+  # Fail fast, with output on the console, if guest HTTPS or source fetching
+  # cannot work, rather than inside the silent multi-hour rebuild.
+  bounded() {
+    local seconds=$1 pid i
+    shift
+    "$@" &
+    pid=$!
+    for ((i = 0; i < seconds; i++)); do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        return
+      fi
+      if ((i % 30 == 29)); then printf '[bounded] %ss: %s\n' "$((i + 1))" "$1"; fi
+      sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    printf '[bounded] timed out after %ss: %s\n' "$seconds" "$*"
+    return 124
+  }
+  phase=source-fetch-preflight
+  require guest-git-https bounded 300 git ls-remote \
+    "$(json_value /usr/src/native-kernel-rebuild/sources/pins.json m.bootloader.url)" HEAD
+  local sources='let k = /usr/src/native-kernel-rebuild; in import (k + "/sources") {
+      system = "x86_64-unknown-redox";
+      tools = import (k + "/stage0-tools.nix");
+      pins = builtins.fromJSON (builtins.readFile (k + "/sources/pins.json"));
+    }' part
+  # One bounded step per source so a stall names the fetch or patch it is in.
+  for part in bootloaderVendor bootloader kernelVendor kernel; do
+    require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
+  done
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild

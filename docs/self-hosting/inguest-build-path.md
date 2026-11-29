@@ -49,8 +49,20 @@ PCI and initfs renderers with the host module system.
 - The native graph is exercised by `native-rebuild-test`, `kernel-rebuild-test`
   and `self-hosting-test`; extending it keeps one tested path.
 
-Fetching, patching and vendoring still happen when producing the seed.
-Moving these steps into Redox is part of #33.
+The kernel and bootloader sources are prepared in the guest. The image carries
+only recipes, `kernel.patch` and `bootloader.patch`, and `pins.json`, which takes
+the Git revisions and NAR hashes from `flake.lock`
+(`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
+
+- fetches the pinned trees with `git` over HTTPS and applies the patches with
+  `git apply` (the seed's GNU `patch` crashes on Redox);
+- downloads the nightly toolchain's unmodified `rust-src` component;
+- downloads every crates.io dependency from the upstream `Cargo.lock` files and
+  the `rust-src` lock file, then verifies each against its lock checksum.
+
+The guest therefore needs network access and CA roots during a rebuild.
+Fetching, patching and vendoring for initfs tools, Snix and userspace packages
+still happen when producing the seed. Moving those into Redox is the rest of #33.
 
 ## Scope
 

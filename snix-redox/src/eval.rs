@@ -601,6 +601,8 @@ fn make_fetchgit_builtin(io: Rc<SnixStoreIO>) -> Vec<(&'static str, snix_eval::V
 
                 let db =
                     PathInfoDb::open().map_err(|error| ErrorKind::SnixError(Arc::new(error)))?;
+                // Like builtin:fetchurl, report network fetches during evaluation.
+                eprintln!("fetching git {url} at {revision}...");
                 let store_path = fetch_git_source(
                     &url,
                     revision,
@@ -615,6 +617,7 @@ fn make_fetchgit_builtin(io: Rc<SnixStoreIO>) -> Vec<(&'static str, snix_eval::V
                     ErrorKind::SnixError(Arc::new(io::Error::other(format!("fetchGit: {error}"))))
                 })?
                 .to_absolute_path();
+                eprintln!("✓ fetched {url} to {store_path}");
 
                 // Return store path with context
                 let context =

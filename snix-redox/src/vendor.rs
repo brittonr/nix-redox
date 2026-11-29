@@ -9,6 +9,8 @@
 //!   snix vendor info <vendor-dir>     — show vendored crate count and sizes
 //!   snix vendor check <vendor-dir>    — verify vendor directory integrity
 //!   snix vendor link <store-path>     — symlink a store-path source bundle for building
+//!   snix vendor unpack-crate --checksum <sha256> <file.crate> <dir>
+//!                                     — verify and unpack one crate for a vendor directory
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -219,6 +221,33 @@ pub fn link(store_path: &str, dest: Option<&str>) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
+// ── Unpack ─────────────────────────────────────────────────────────────────
+
+/// Unpack a downloaded `.crate` as a Cargo vendored crate after checking its
+/// `Cargo.lock` checksum. Cargo verifies the package checksum against the lock
+/// file; an empty `files` map is valid because the archive was just verified.
+pub fn unpack_crate(
+    crate_file: &str,
+    checksum: &str,
+    out: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    let archive = fs::read(crate_file)?;
+    let actual = data_encoding::HEXLOWER.encode(&Sha256::digest(&archive));
+    if actual != checksum {
+        return Err(format!(
+            "checksum mismatch for {crate_file}: expected {checksum}, got {actual}"
+        )
+        .into());
+    }
+    crate::fetchers::extract_tar(flate2::read::GzDecoder::new(archive.as_slice()), out)?;
+    fs::write(
+        Path::new(out).join(".cargo-checksum.json"),
+        format!("{{\"files\":{{}},\"package\":\"{actual}\"}}"),
+    )?;
+    Ok(())
+}
+
 // ── CLI Entry Point ────────────────────────────────────────────────────────
 
 pub fn run(command: &VendorCommand) -> Result<(), Box<dyn std::error::Error>> {
@@ -231,6 +260,11 @@ pub fn run(command: &VendorCommand) -> Result<(), Box<dyn std::error::Error>> {
         VendorCommand::Info { vendor_dir } => info(vendor_dir),
         VendorCommand::Check { vendor_dir } => check(vendor_dir),
         VendorCommand::Link { store_path, dest } => link(store_path, dest.as_deref()),
+        VendorCommand::UnpackCrate {
+            checksum,
+            crate_file,
+            out,
+        } => unpack_crate(crate_file, checksum, out),
     }
 }
 
@@ -274,6 +308,19 @@ pub enum VendorCommand {
         /// Destination directory (default: derived from store path name)
         #[arg(short, long)]
         dest: Option<String>,
+    },
+
+    /// Verify a `.crate` against its Cargo.lock checksum and unpack it
+    UnpackCrate {
+        /// Lowercase hex SHA-256 from Cargo.lock
+        #[arg(long)]
+        checksum: String,
+
+        /// Downloaded `.crate` archive
+        crate_file: String,
+
+        /// New vendor directory for this crate
+        out: String,
     },
 }
 

@@ -1,0 +1,654 @@
+diff -r a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -88,7 +88,6 @@
+ [[package]]
+ name = "fdt"
+ version = "0.2.0-alpha3"
+-source = "git+https://github.com/repnop/fdt.git?rev=8fa4388e056e48826e8898557a1c8600f9ee5d6a#8fa4388e056e48826e8898557a1c8600f9ee5d6a"
+ 
+ [[package]]
+ name = "find-msvc-tools"
+diff -r a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -15,7 +15,7 @@
+ arrayvec = { version = "0.7.4", default-features = false }
+ bitfield = "0.13.2"
+ bitflags = "2"
+-fdt = { git = "https://github.com/repnop/fdt.git", rev = "8fa4388e056e48826e8898557a1c8600f9ee5d6a", features = ["pretty-printing"] }
++fdt = { path = "fdt", features = ["pretty-printing"] }
+ hashbrown = { version = "0.14.3", default-features = false, features = ["ahash", "inline-more"] }
+ linked_list_allocator = "0.9.0"
+ redox_syscall = { path = "syscall" }
+diff -r a/src/arch/x86_shared/start.rs b/src/arch/x86_shared/start.rs
+--- a/src/arch/x86_shared/start.rs
++++ b/src/arch/x86_shared/start.rs
+@@ -89,6 +89,9 @@
+         // Set up graphical debug
+         graphical_debug::init(args.env());
+ 
++        if let Some(identity) = option_env!("REDOX_BOOT_PROOF_ID") {
++            println!("BOOT_PROOF:kernel:{}", identity);
++        }
+         info!("Redox OS starting...");
+         args.print();
+ 
+diff -r a/src/context/context.rs b/src/context/context.rs
+--- a/src/context/context.rs
++++ b/src/context/context.rs
+@@ -1,4 +1,4 @@
+-use alloc::{collections::BTreeSet, sync::Arc, vec::Vec};
++use alloc::{collections::BTreeSet, sync::{Arc, Weak}, vec::Vec};
+ use arrayvec::ArrayString;
+ use core::{
+     mem::{self, size_of, ManuallyDrop},
+@@ -9,6 +9,7 @@
+ 
+ use crate::{
+     arch::interrupt::InterruptStack,
++    ptrace,
+     common::aligned_box::AlignedBox,
+     context::{
+         self, arch,
+@@ -164,6 +165,8 @@
+     /// interrupts or syscalls occur. This flag is set for all contexts but kmain.
+     pub userspace: bool,
+     pub being_sigkilled: bool,
++    /// Ptrace session for this context (set when a tracer attaches)
++    pub ptrace_session: Option<Weak<ptrace::Session>>,
+     pub fmap_ret: Option<Frame>,
+     /// Priority
+     pub prio: usize,
+@@ -251,6 +254,7 @@
+             is_active: false,
+             queue_key: None,
+             being_sigkilled: false,
++            ptrace_session: None,
+             owner_proc_id,
+ 
+             euid: 0,
+diff -r a/src/context/switch.rs b/src/context/switch.rs
+--- a/src/context/switch.rs
++++ b/src/context/switch.rs
+@@ -1230,17 +1230,20 @@
+             _next_guard: next_context_guard,
+         }));
+ 
+-    /*let (ptrace_session, ptrace_flags) = if let Some((session, bp)) = ptrace::sessions()
+-        .get(&next_context.pid)
+-        .map(|s| (Arc::downgrade(s), s.data.lock().breakpoint))
+-    {
+-        (Some(session), bp.map_or(PtraceFlags::empty(), |f| f.flags))
+-    } else {
+-        (None, PtraceFlags::empty())
+-    };*/
+-    let ptrace_flags = PtraceFlags::empty();
+-
+-    //*percpu.ptrace_session.borrow_mut() = ptrace_session;
++    // Load the incoming context's tracing session for breakpoint callbacks.
++    let (ptrace_session, ptrace_flags) = match next_context.ptrace_session {
++        Some(ref weak) => {
++            if let Some(session) = weak.upgrade() {
++                let flags = session.data.lock().breakpoint.as_ref()
++                    .map_or(PtraceFlags::empty(), |b| b.flags);
++                (Some(weak.clone()), flags)
++            } else {
++                (None, PtraceFlags::empty())
++            }
++        }
++        None => (None, PtraceFlags::empty()),
++    };
++    *percpu.ptrace_session.borrow_mut() = ptrace_session;
+     percpu.ptrace_flags.set(ptrace_flags);
+     prev_context.inside_syscall = percpu.inside_syscall.replace(next_context.inside_syscall);
+ 
+diff -r a/src/devices/uart_16550.rs b/src/devices/uart_16550.rs
+--- a/src/devices/uart_16550.rs
++++ b/src/devices/uart_16550.rs
+@@ -108,28 +108,18 @@
+             // IRQs enabled, RTS/DSR set
+             self.modem_ctrl.write(0x0B.into());
+ 
+-            // Enable loopback
+-            self.modem_ctrl.write(0x1E.into());
+-            // Perform loopback test with even/odd pattern
+-            for &byte in &[0x55, 0xAA] {
+-                // Write loopback byte
+-                self.data.write(byte.into());
+-
+-                // Wait for INPUT_FULL flag
+-                for _ in 0..1_000 {
+-                    if self.line_sts().contains(LineStsFlags::INPUT_FULL) {
+-                        break;
+-                    }
+-                }
+-
+-                // Read loopback byte
+-                let loopback = self.data.read();
+-                if loopback != byte.into() {
++            // Check for absent UART: line status register reads 0xFF
++            // when no device is present on the I/O bus (floating bus).
++            // Skip the loopback self-test which fails on Intel LPSS/HSUART
++            // mapped to legacy I/O ports (e.g., N100 "COM0" at 0x3F8).
++            {
++                let lsr: u8 = (self.line_sts.read() & 0xFF.into()).try_into().unwrap_or(0);
++                if lsr == 0xFF {
+                     return Err(());
+                 }
+             }
+ 
+-            // Enable DTR, RTS, OUT1, and OUT2, disable loopback
++            // Enable DTR, RTS, OUT1, and OUT2
+             self.modem_ctrl.write(0x0F.into());
+             // Enable receive interrupt
+             self.int_en.write(0x01.into());
+diff -r a/src/ptrace.rs b/src/ptrace.rs
+--- a/src/ptrace.rs
++++ b/src/ptrace.rs
+@@ -25,6 +25,7 @@
+ pub struct SessionData {
+     pub(crate) breakpoint: Option<Breakpoint>,
+     events: VecDeque<PtraceEvent>,
++    closed: bool,
+     file_id: usize,
+ }
+ impl SessionData {
+@@ -64,6 +65,10 @@
+         flags
+     }
+ 
++    pub fn is_closed_empty(&self) -> bool {
++        self.closed && self.events.is_empty()
++    }
++
+     /// Poll events, return the amount read. This drains events from the queue.
+     pub fn recv_events(&mut self, out: &mut [PtraceEvent]) -> usize {
+         let len = cmp::min(out.len(), self.events.len());
+@@ -93,6 +98,7 @@
+             data: Mutex::new(SessionData {
+                 breakpoint: None,
+                 events: VecDeque::new(),
++                closed: false,
+                 file_id,
+             }),
+             tracee: WaitCondition::new(),
+@@ -116,6 +122,7 @@
+ /// returned rather than ENODEV (which occurs when there's no session - should
+ /// never really happen).
+ pub fn close_tracee(session: &Session, token: &mut CleanLockToken) {
++    session.data.lock().closed = true;
+     session.tracer.notify(token);
+ 
+     let data = session.data.lock();
+@@ -202,9 +209,8 @@
+     loop {
+         let percpu = PercpuBlock::current();
+ 
+-        // TODO: Some or all flags?
+-        // Only stop if the tracer have asked for this breakpoint
+-        if percpu.ptrace_flags.get().contains(match_flags) {
++        // Only stop if the tracer asked for this breakpoint.
++        if !percpu.ptrace_flags.get().contains(match_flags) {
+             return None;
+         }
+ 
+@@ -226,13 +232,13 @@
+         session.tracer.notify(token);
+         let mut token = token.downgrade();
+ 
+-        if session
++        // The tracer continued us, or a signal is pending. Do not loop:
++        // a pending signal makes wait() return immediately every time and
++        // re-queues events until the 1 MiB kernel heap is exhausted.
++        let _ = session
+             .tracee
+-            .wait(data, "ptrace::breakpoint_callback", &mut token)
+-        {
+-            // We successfully waited, wake up!
+-            break Some(breakpoint.flags);
+-        }
++            .wait(data, "ptrace::breakpoint_callback", &mut token);
++        break Some(breakpoint.flags);
+     }
+ }
+ 
+diff -r a/src/scheme/proc.rs b/src/scheme/proc.rs
+--- a/src/scheme/proc.rs
++++ b/src/scheme/proc.rs
+@@ -6,7 +6,7 @@
+         memory::{handle_notify_files, AddrSpace, AddrSpaceWrapper, Grant, PageSpan, UnmapVec},
+         unblock_context, wakeup_context, Context, ContextLock, Status,
+     },
+-    memory::{Page, VirtualAddress, PAGE_SIZE},
++    memory::{Page, PhysicalAddress, RmmA, VirtualAddress, PAGE_SIZE},
+     numa, ptrace,
+     scheme::{
+         memory::{MemoryScheme, MemoryType},
+@@ -23,15 +23,16 @@
+ };
+ 
+ use super::{CallerCtx, KernelSchemes, OpenResult};
+-use ::syscall::{ProcSchemeAttrs, SigProcControl, Sigcontrol};
++use ::syscall::{ProcSchemeAttrs, PtraceFlags, SigProcControl, Sigcontrol};
+ use alloc::{
+     boxed::Box,
+     string::String,
+     sync::{Arc, Weak},
+     vec::Vec,
+ };
++use rmm::Arch;
+ use core::{
+-    mem::size_of,
++    mem::{self, size_of},
+     num::NonZeroUsize,
+     slice, str,
+     sync::atomic::{AtomicUsize, Ordering},
+@@ -152,6 +153,14 @@
+         new_ft: Arc<LockedFdTbl>,
+     },
+ 
++    Trace {
++        session: Arc<ptrace::Session>,
++        target: Arc<ContextLock>,
++    },
++    Memory {
++        addrspace: Arc<crate::context::memory::AddrSpaceWrapper>,
++        target: Arc<ContextLock>,
++    },
+     // TODO: Remove this once openat is implemented, or allow openat-via-dup via e.g. the top-level
+     // directory.
+     OpenViaDup,
+@@ -261,6 +270,39 @@
+             ),
+             "sched-affinity" => (ContextHandle::SchedAffinity, true),
+             "status" => (ContextHandle::Status { privileged: false }, false),
++            "trace" => {
++                // Check if already traced
++                let ctx = context.read(token.token());
++                if ctx.ptrace_session.as_ref().and_then(|w| w.upgrade()).is_some() {
++                    return Err(Error::new(EBUSY));
++                }
++                drop(ctx);
++
++                // Create a new ptrace session. Use the proc handle id as file_id
++                // for event notifications.
++                let file_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
++                let session = ptrace::Session::new(file_id);
++
++                // Store weak reference on the target context
++                {
++                    let mut ctx = context.write(token.token());
++                    ctx.ptrace_session = Some(Arc::downgrade(&session));
++                }
++
++                (ContextHandle::Trace { session, target: Arc::clone(&context) }, false)
++            }
++            "mem" => {
++                let addrspace = Arc::clone(
++                    context
++                        .read(token.token())
++                        .addr_space()
++                        .map_err(|_| Error::new(ENOENT))?,
++                );
++                (ContextHandle::Memory {
++                    addrspace,
++                    target: Arc::clone(&context),
++                }, true)
++            }
+             _ if path.starts_with("auth-") => {
+                 let nonprefix = &path["auth-".len()..];
+                 let next_dash = nonprefix.find('-').ok_or(Error::new(ENOENT))?;
+@@ -408,6 +450,71 @@
+ }
+ 
+ impl KernelScheme for ProcScheme {
++    fn kopenat(
++        &self,
++        file: usize,
++        path: crate::scheme::StrOrBytes,
++        flags: usize,
++        _fcntl_flags: u32,
++        _ctx: CallerCtx,
++        token: &mut CleanLockToken,
++    ) -> Result<OpenResult> {
++        let path_str = match path {
++            crate::scheme::StrOrBytes::Str(s) => s,
++            _ => return Err(Error::new(EINVAL)),
++        };
++
++        let handles = HANDLES.read(token.token());
++        let handle = handles.get(&file).ok_or(Error::new(EBADF))?;
++
++        match &handle.kind {
++            ContextHandle::Authority => {
++                drop(handles);
++
++                let (pid_str, operation) = match path_str.find('/') {
++                    Some(pos) => (&path_str[..pos], Some(&path_str[pos + 1..])),
++                    None => (path_str, None),
++                };
++
++                let pid: usize = pid_str.parse().map_err(|_| Error::new(ENOENT))?;
++
++                let context_lock = {
++                    let all_ctx: alloc::vec::Vec<Arc<ContextLock>> = context::contexts(token.downgrade())
++                        .iter()
++                        .map(|ctx_ref| Arc::clone(&ctx_ref.0))
++                        .collect();
++                    let mut found = None;
++                    for ctx_lock in all_ctx {
++                        if ctx_lock.read(token.token()).pid == pid {
++                            found = Some(ctx_lock);
++                            break;
++                        }
++                    }
++                    found.ok_or(Error::new(ESRCH))?
++                };
++
++                if let Some(op) = operation {
++                    self.open_inner(OpenTy::Ctxt(context_lock), Some(op), flags, token)
++                        .map(|(r, fl)| OpenResult::SchemeLocal(r, fl))
++                } else {
++                    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
++                    HANDLES.write(token.token()).insert(id, Handle {
++                        context: context_lock,
++                        kind: ContextHandle::OpenViaDup,
++                    });
++                    Ok(OpenResult::SchemeLocal(id, InternalFlags::empty()))
++                }
++            }
++            ContextHandle::OpenViaDup => {
++                let context = Arc::clone(&handle.context);
++                drop(handles);
++                self.open_inner(OpenTy::Ctxt(context), Some(path_str), flags, token)
++                    .map(|(r, fl)| OpenResult::SchemeLocal(r, fl))
++            }
++            _ => Err(Error::new(EINVAL)),
++        }
++    }
++
+     fn scheme_root(&self, token: &mut CleanLockToken) -> Result<usize> {
+         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+         HANDLES.write(token.token()).insert(
+@@ -428,9 +535,14 @@
+         token: &mut CleanLockToken,
+     ) -> Result<EventFlags> {
+         let handles = HANDLES.read(token.token());
+-        let _handle = handles.get(&id).ok_or(Error::new(EBADF))?;
++        let handle = handles.get(&id).ok_or(Error::new(EBADF))?;
+ 
+-        Ok(EventFlags::empty())
++        match &handle.kind {
++            ContextHandle::Trace { session, .. } => {
++                Ok(session.data.lock().session_fevent_flags())
++            }
++            _ => Ok(EventFlags::empty()),
++        }
+     }
+ 
+     fn close(&self, id: usize, token: &mut CleanLockToken) -> Result<()> {
+@@ -442,6 +554,24 @@
+         match handle {
+             Handle {
+                 context,
++                kind: ContextHandle::Trace { session, target },
++            } => {
++                // Clear the session from the target context
++                {
++                    let mut ctx = target.write(token.token());
++                    ctx.ptrace_session = None;
++                }
++                // Close the session (notify waiters)
++                ptrace::close_session(&session, token);
++            }
++            Handle {
++                context,
++                kind: ContextHandle::Memory { .. },
++            } => {
++                // Nothing special on close
++            }
++            Handle {
++                context,
+                 kind:
+                     ContextHandle::AwaitingAddrSpaceChange {
+                         new,
+@@ -672,6 +802,51 @@
+         };
+ 
+         let Handle { context, kind } = handle;
++
++        // Handle Memory writes at scheme level where offset is available
++        if let ContextHandle::Memory { ref addrspace, ref target } = kind {
++            let virt_addr = _offset as usize;
++            let src_len = buf.len();
++
++            let mut src_buf = alloc::vec![0u8; src_len];
++            buf.copy_to_slice(&mut src_buf)?;
++
++            return try_stop_context(Arc::clone(target), token, |_target_ctx, lock_token| {
++                let guard = addrspace.acquire_read(lock_token);
++                let mut total_written = 0usize;
++                let mut remaining = src_len;
++                let mut current_addr = virt_addr;
++
++                while remaining > 0 {
++                    let page_offset = current_addr % PAGE_SIZE;
++                    let chunk = core::cmp::min(remaining, PAGE_SIZE - page_offset);
++                    let page = Page::containing_address(VirtualAddress::new(current_addr));
++
++                    match guard.table.utable.translate(page.start_address()) {
++                        Some((phys_base, _flags)) => {
++                            let phys_addr = phys_base.data() + page_offset;
++                            let dst_ptr = unsafe {
++                                RmmA::phys_to_virt(PhysicalAddress::new(phys_addr)).data()
++                                    as *mut u8
++                            };
++                            let dst_slice = unsafe { slice::from_raw_parts_mut(dst_ptr, chunk) };
++                            dst_slice.copy_from_slice(&src_buf[total_written..total_written + chunk]);
++                        }
++                        None => {
++                            if total_written == 0 {
++                                return Err(Error::new(EFAULT));
++                            }
++                            break;
++                        }
++                    }
++                    current_addr += chunk;
++                    total_written += chunk;
++                    remaining -= chunk;
++                }
++                Ok(total_written)
++            });
++        }
++
+         kind.kwriteoff(id, context, buf, token)
+     }
+ 
+@@ -739,11 +914,44 @@
+                     kind: ContextHandle::Authority,
+                     ..
+                 } => {
++                    let path = core::str::from_utf8(buf).map_err(|_| Error::new(EINVAL))?;
++
++                    // Handle "PID/operation" paths (e.g. "27/trace", "27/mem")
++                    // This is how relibc routes open("proc:27/trace") — via dup
++                    if let Some(slash_pos) = path.find('/') {
++                        let pid_str = &path[..slash_pos];
++                        let operation = &path[slash_pos + 1..];
++                        if let Ok(pid) = pid_str.parse::<usize>() {
++                            // Find context by PID
++                            let context_lock = {
++                                let all_ctx: alloc::vec::Vec<Arc<ContextLock>> = context::contexts(token.downgrade())
++                                    .iter()
++                                    .map(|ctx_ref| Arc::clone(&ctx_ref.0))
++                                    .collect();
++                                let mut found = None;
++                                for ctx_lock in all_ctx {
++                                    if ctx_lock.read(token.token()).pid == pid {
++                                        found = Some(ctx_lock);
++                                        break;
++                                    }
++                                }
++                                found.ok_or(Error::new(ESRCH))?
++                            };
++                            return self
++                                .open_inner(
++                                    OpenTy::Ctxt(context_lock),
++                                    Some(operation).filter(|s| !s.is_empty()),
++                                    O_RDWR,
++                                    token,
++                                )
++                                .map(|(r, fl)| OpenResult::SchemeLocal(r, fl));
++                        }
++                    }
++
+                     return self
+                         .open_inner(
+                             OpenTy::Auth,
+-                            Some(core::str::from_utf8(buf).map_err(|_| Error::new(EINVAL))?)
+-                                .filter(|s| !s.is_empty()),
++                            Some(path).filter(|s| !s.is_empty()),
+                             O_RDWR,
+                             token,
+                         )
+@@ -1369,6 +1577,21 @@
+                 }
+                 Ok(size_of::<ProcSchemeAttrs>())
+             }
++            Self::Trace { session, target } => {
++                // Write PtraceFlags (u64 LE) to set breakpoint mask
++                if buf.len() < mem::size_of::<u64>() {
++                    return Err(Error::new(EINVAL));
++                }
++                let mut raw_bits = [0_u8; 8];
++                buf.limit(8).ok_or(Error::new(EINVAL))?.copy_to_slice(&mut raw_bits)?;
++                let bits = u64::from_ne_bytes(raw_bits);
++                let flags = PtraceFlags::from_bits_truncate(bits);
++                let mut data = session.data.lock();
++                data.set_breakpoint(Some(flags));
++                // Notify the tracee to continue (it may be waiting in breakpoint_callback)
++                session.tracee.notify(token);
++                Ok(mem::size_of::<u64>())
++            }
+             ContextHandle::OpenViaDup => {
+                 let mut args = buf.usizes();
+ 
+@@ -1586,6 +1809,85 @@
+                 buf.copy_common_bytes_from_slice(&data)
+             }
+ 
++            ContextHandle::Trace { session, .. } => {
++                // Report ESRCH once the tracee is gone and events are drained.
++                if session.data.lock().is_closed_empty() {
++                    return Err(Error::new(ESRCH));
++                }
++                // Wait for events if none pending (check via fevent flags)
++                if session.data.lock().session_fevent_flags().is_empty() {
++                    ptrace::wait(Arc::clone(session), token)?;
++                }
++                if session.data.lock().is_closed_empty() {
++                    return Err(Error::new(ESRCH));
++                }
++                // Drain events into output buffer
++                let event_size = mem::size_of::<crate::syscall::data::PtraceEvent>();
++                let max_events = buf.len() / event_size;
++                if max_events == 0 {
++                    return Err(Error::new(EINVAL));
++                }
++                let mut events = alloc::vec![crate::syscall::data::PtraceEvent::default(); max_events];
++                let count = session.data.lock().recv_events(&mut events);
++                if count == 0 {
++                    return Ok(0);
++                }
++                let src = unsafe {
++                    slice::from_raw_parts(
++                        events.as_ptr() as *const u8,
++                        count * event_size,
++                    )
++                };
++                buf.copy_common_bytes_from_slice(src)
++            }
++            ContextHandle::Memory { addrspace, target } => {
++                // Read target process memory. The offset (from lseek/file descriptor)
++                // is the virtual address in the target's address space.
++                let virt_addr = offset as usize;
++                let read_len = buf.len();
++
++                // Allocate kernel buffer for the read
++                let mut kbuf = alloc::vec![0u8; read_len];
++
++                // Must stop the target for safe page table access
++                let total_read = try_stop_context(Arc::clone(target), token, |_target_ctx, lock_token| {
++                    let guard = addrspace.acquire_read(lock_token);
++                    let mut total = 0usize;
++                    let mut current_addr = virt_addr;
++
++                    while total < read_len {
++                        let page_offset = current_addr % PAGE_SIZE;
++                        let chunk = core::cmp::min(read_len - total, PAGE_SIZE - page_offset);
++
++                        let page = Page::containing_address(VirtualAddress::new(current_addr));
++
++                        match guard.table.utable.translate(page.start_address()) {
++                            Some((phys_base, _flags)) => {
++                                let phys_addr = phys_base.data() + page_offset;
++                                let src_ptr = unsafe {
++                                    RmmA::phys_to_virt(PhysicalAddress::new(phys_addr)).data()
++                                        as *const u8
++                                };
++                                unsafe {
++                                    core::ptr::copy_nonoverlapping(src_ptr, kbuf.as_mut_ptr().add(total), chunk);
++                                }
++                            }
++                            None => {
++                                if total == 0 {
++                                    return Err(Error::new(EFAULT));
++                                }
++                                break;
++                            }
++                        }
++                        current_addr += chunk;
++                        total += chunk;
++                    }
++
++                    Ok(total)
++                })?;
++
++                buf.copy_common_bytes_from_slice(&kbuf[..total_read])
++            }
+             // TODO: Find a better way to switch address spaces, since they also require switching
+             // the instruction and stack pointer. Maybe remove `<pid>/regs` altogether and replace it
+             // with `<pid>/ctx`
+diff -r a/src/syscall/process.rs b/src/syscall/process.rs
+--- a/src/syscall/process.rs
++++ b/src/syscall/process.rs
+@@ -35,15 +35,16 @@
+ ///
+ pub fn exit_this_context(excp: Option<syscall::Exception>, token: &mut CleanLockToken) -> ! {
+     let context_lock = Arc::clone(&*context::current());
+-    let (addrspace_opt, mut close_files) = {
++    let (addrspace_opt, mut close_files, ptrace_session) = {
+         let mut context = context_lock.write(token.token());
+         let (context, token) = context.token_split();
++        let ptrace_session = context.ptrace_session.take().and_then(|weak| weak.upgrade());
+         let close_files = Arc::try_unwrap(mem::take(&mut context.files))
+             .map_or_else(|_| FdTbl::new(), RwLock::into_inner);
+         let addrspace_opt = context.set_addr_space(None, token);
+         drop(mem::replace(&mut context.syscall_head, SyscallFrame::Dummy));
+         drop(mem::replace(&mut context.syscall_tail, SyscallFrame::Dummy));
+-        (addrspace_opt, close_files)
++        (addrspace_opt, close_files, ptrace_session)
+     };
+ 
+     // Files must be closed while context is valid so that messages can be passed
+@@ -53,6 +54,9 @@
+     {
+         addrspace.into_drop(token);
+     }
++    if let Some(session) = ptrace_session.as_ref() {
++        crate::ptrace::close_tracee(session, token);
++    }
+     // TODO: Should status == Status::HardBlocked be handled differently?
+     let owner = {
+         let mut guard = context_lock.write(token.token());

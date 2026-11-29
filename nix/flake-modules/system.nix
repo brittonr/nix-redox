@@ -457,24 +457,12 @@ let
   };
 
   nativeKernelRebuildBundle = import ../pkgs/infrastructure/native-kernel-rebuild-bundle.nix {
-    inherit
-      pkgs
-      lib
-      craneLib
-      rustToolchain
-      sysrootVendor
-      redoxTarget
-      ;
+    inherit pkgs lib redoxTarget;
     seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
-    inherit (redoxLib) vendor;
-    inherit (inputs)
-      kernel-src
-      kernel-fdt-src
-      redox-path-src
-      fdt-src
-      bootloader-src
-      uefi-src
-      ;
+    sourcePins = import ../pkgs/infrastructure/native-sources/pins.nix {
+      lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
+      inherit (sharedEnv.config) rustNightlyDate;
+    };
   };
 
   nativeSystemBundle = modularPkgs.infrastructure.mkNativeSystemSourceBundle (
@@ -631,28 +619,29 @@ let
 
     expect("bundle-manifest.json")
     expect("run-native-kernel-rebuild-test.sh")
-    expect("rust-src/library/core/src/lib.rs")
     for rel in (
-        "kernel/Cargo.toml",
-        "kernel/Cargo.lock",
+        "stage0-tools.nix",
         "kernel/build.nix",
         "kernel/build-redox-kernel.sh",
-        "kernel/.cargo/config.toml",
-        "kernel/targets/x86_64-unknown-kernel.json",
-        "bootloader/Cargo.toml",
-        "bootloader/Cargo.lock",
         "bootloader/build.nix",
         "bootloader/build-redox-bootloader.sh",
-        "bootloader/.cargo/config.toml",
+        "sources/default.nix",
+        "sources/cargo-vendor.nix",
+        "sources/kernel.patch",
+        "sources/bootloader.patch",
+        "sources/pins.json",
     ):
         expect(rel)
-    for rel in ("kernel/vendor", "bootloader/vendor"):
-        expect(rel, "dir")
+    # The guest prepares sources itself; host-prepared trees must not reappear.
+    for rel in ("rust-src", "kernel/vendor", "kernel/src", "bootloader/vendor", "bootloader/src"):
+        checked.append(rel)
+        if (bundle / rel).exists():
+            missing.append(f"{rel} (host-prepared tree present)")
 
     required_manifest_paths = {
-        "kernel": ["build_file", "build_script", "guest_dir", "target", "vendor_dir"],
-        "bootloader": ["build_file", "build_script", "guest_dir", "target", "vendor_dir"],
-        "toolchain": ["rust_src_path", "guest_bins"],
+        "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],
+        "bootloader": ["build_file", "build_script", "guest_dir", "target", "patch"],
+        "toolchain": ["guest_bins"],
     }
     for section, keys in required_manifest_paths.items():
         section_value = manifest.get(section)
@@ -673,7 +662,7 @@ let
     print(f"[audit-native-kernel-rebuild-bundle] ok: checked {len(checked)} paths")
     print(f"  kernel target: {manifest['kernel']['target']}")
     print(f"  bootloader target: {manifest['bootloader']['target']}")
-    print(f"  rust src: {manifest['toolchain']['rust_src_path']}")
+    print(f"  sources: {manifest['sources']} pinned by {manifest['pins']}")
     PY
   '';
 
@@ -908,6 +897,8 @@ let
     memoryMB = 8192;
     cpus = 4;
     defaultTimeout = 3600;
+    # The guest fetches pinned bootloader sources and crates over SLiRP.
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
   };
   kernelRebuildTest = wrapFunctionalTest {
     base = kernelRebuildTestRaw;
@@ -937,6 +928,8 @@ let
     memoryMB = 8192;
     cpus = 4;
     defaultTimeout = 14400;
+    # The seed fetches pinned bootloader sources and crates over SLiRP.
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
     nativeBootProof = {
       seedIdentities = {
         kernel = toString nativeBootProofArtifacts.kernel;

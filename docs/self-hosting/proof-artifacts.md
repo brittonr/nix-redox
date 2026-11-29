@@ -9,8 +9,12 @@ These host-side wrappers create capture artifacts automatically:
 - `nix run .#snix-compile-test -- --verbose`
 - `nix run .#snix-sandbox-test -- --verbose`
 - `nix run .#self-hosting-test -- --verbose`
-- `nix run .#kernel-rebuild-test -- --verbose`
-- `TMPDIR=/var/tmp nix run .#native-rebuild-test -- --verbose`
+- `nix run .#kernel-rebuild-test -- --qemu --accel kvm --verbose`
+- `TMPDIR=/var/tmp nix run .#native-rebuild-test -- --qemu --accel kvm --verbose`
+
+The kernel and native rebuild tests fetch pinned sources from inside the guest.
+Their QEMU runs attach a user-mode network (SLiRP) and need host internet access;
+Cloud Hypervisor runs have no guest network and cannot run them.
 
 Each wrapper creates a timestamped run directory under `/var/tmp/redox-self-hosting-captures/` unless `REDOX_CAPTURE_DIR` overrides it.
 
@@ -156,7 +160,7 @@ the same seed inputs:
 
 ```sh
 TMPDIR=/var/tmp nix run .#native-rebuild-test -- \
-  --ch --resume-disk /path/to/stopped/redox.img --timeout 14400 --verbose
+  --qemu --accel kvm --resume-disk /path/to/stopped/redox.img --timeout 14400 --verbose
 ```
 
 The runner copies the disk and leaves the input untouched. Completed
