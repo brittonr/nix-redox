@@ -153,7 +153,9 @@ HELLONIX
 
     # ── proc-macro-real: serde_derive + thiserror-impl from vendored sources ──
     # Uses the real proc-macro crates, not the Snix bundle's local shims, and
-    # exercises default debug settings plus parallel Cargo jobs.
+    # exercises default debug settings plus parallel Cargo jobs. The crates
+    # come from the Snix vendor directory, which the guest assembles from the
+    # network.
     echo "--- proc-macro-real ---"
     /nix/system/profile/bin/bash -c '
       rm -rf /tmp/proc-fixture /tmp/proc-fixture-cargo
@@ -195,12 +197,31 @@ fn main() {
     println!("PROC_MACRO_REAL_OK");
 }
 RUST
-      cat > /tmp/proc-fixture/.cargo/config.toml << '"'"'CFG'"'"'
+      address=""
+      for ((attempt = 0; attempt < 120; attempt++)); do
+        if [ -f /scheme/netcfg/ifaces/eth0/addr/list ]; then
+          address=$(cat /scheme/netcfg/ifaces/eth0/addr/list)
+          case "$address" in
+          "" | 0.0.0.0* | "Not configured"*) address="" ;;
+          *) break ;;
+          esac
+        fi
+        sleep 1
+      done
+      /bin/snix build --expr "(import /usr/src/snix-redox/sources/guest.nix).snixVendor" \
+        >/tmp/proc-fixture-vendor-out 2>/tmp/proc-fixture-vendor-err
+      VENDOR=$(while IFS= read -r line; do case $line in /nix/store/*) printf "%s" "$line"; break;; esac; done < /tmp/proc-fixture-vendor-out)
+      if [ -z "$VENDOR" ] || [ ! -d "$VENDOR" ]; then
+        echo "FUNC_TEST:proc-macro-real:FAIL:vendor build failed (address=$address)"
+        tail -40 /tmp/proc-fixture-vendor-err 2>/dev/null >&2
+        exit 0
+      fi
+      cat > /tmp/proc-fixture/.cargo/config.toml << CFG
 [source.crates-io]
 replace-with = "vendored"
 
 [source.vendored]
-directory = "/usr/src/snix-redox/vendor/source-registry-0"
+directory = "$VENDOR"
 
 [target.x86_64-unknown-redox]
 linker = "/nix/system/profile/bin/cc"

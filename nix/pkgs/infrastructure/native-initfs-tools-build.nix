@@ -1,12 +1,16 @@
-# Evaluated by Snix inside Redox; uses the host package's pinned lock/vendor.
+# Evaluated by Snix inside Redox. The source, lock and vendor directory are
+# prepared in the guest from pinned upstream sources (native-kernel-rebuild's
+# sources/), like the kernel and bootloader.
 let
   tools = import ./stage0-tools.nix;
+  sources = import /usr/src/native-kernel-rebuild/sources/guest.nix;
 in
 derivation {
   name = "redox-initfs-tools-native";
   system = "x86_64-unknown-redox";
   builder = "${tools.bash}/bin/bash";
-  source = ./initfs-tools;
+  source = sources.initfsTools;
+  vendor = sources.initfsToolsVendor;
   bootstrapInputs = builtins.readFile ./seed.json;
   args = [ "--noprofile" "--norc" "-c" ''
     set -eu
@@ -26,7 +30,7 @@ derivation {
     [source.crates-io]
     replace-with = "vendored-sources"
     [source.vendored-sources]
-    directory = "$source/vendor"
+    directory = "$vendor"
     [net]
     offline = true
     EOF

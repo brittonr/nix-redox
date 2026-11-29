@@ -16,16 +16,21 @@
 #   glue/src/fetchurl.rs — make fetchurl_derivation_to_fetch and Error public
 #
 # Upstream pin: 34604636d7 (2026-03-26) — canon branch
+#
+# The Redox guest prepares the same tree itself: native-sources/
+# snix-upstream.patch is the diff from the pristine crates to this output
+# (minus the snix/ symlinks and descriptor sets). The snix-source-agreement
+# check fails when the two drift; regenerate the patch after changing a
+# transform here.
 
 { pkgs }:
 
 let
-  # The GitHub mirror of git.snix.dev serves the same commit, and the fixed
-  # hash pins identical contents; a future pin must also exist on the mirror.
+  # Shared with the guest's pins.json (native-sources/snix-pin.nix).
+  pin = import ./native-sources/snix-pin.nix;
   snixSrc = pkgs.fetchgit {
-    url = "https://github.com/anthropics/snix.git";
-    rev = "34604636d7e3adbad6f7f909c98bb493f26855f9";
-    hash = "sha256-of/rQYKmysPEqO2Snx199VcZjey+5YxJZD3QgLQanN4=";
+    inherit (pin) url rev;
+    hash = pin.narHash;
   };
 
   crates = [
@@ -42,7 +47,7 @@ let
   ];
 
 in
-pkgs.runCommand "snix-upstream-source" { } ''
+pkgs.runCommand "snix-upstream-source" { passthru.src = snixSrc; } ''
   mkdir -p $out/cli
 
   ${builtins.concatStringsSep "\n" (map (crate: ''

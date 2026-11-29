@@ -1,9 +1,10 @@
-# Guest-side preparation of the kernel and bootloader source bundles from
-# pinned upstream sources. Evaluated by Snix inside Redox; the host supplies
-# only `pins` (from flake.lock) and the patches in this directory.
+# Guest-side preparation of the kernel, bootloader, initfs tools and Snix
+# source bundles from pinned upstream sources. Evaluated by Snix inside Redox;
+# the host supplies only `pins` (from flake.lock), the patches in this
+# directory and, for Snix, snix-redox's own source.
 { system, tools, pins }:
 let
-  vendor = import ./cargo-vendor.nix { inherit system; inherit (tools) bash snix; };
+  vendor = import ./cargo-vendor.nix { inherit system; inherit (tools) bash uutils snix; };
   fetch = pin: builtins.fetchGit { inherit (pin) url rev narHash; };
 
   # Fetched while building, not while evaluating: Snix downloads, unpacks and
@@ -32,7 +33,8 @@ let
   prepare = name: upstream: subtrees: patch: derivation {
     inherit name system;
     builder = "${tools.bash}/bin/bash";
-    # Redox's GNU patch crashes; git's patch application works in the seed.
+    # git apply needs only the seed's git; seeds built before relibc's strrchr
+    # fix (patch-relibc-strrchr-nul.patch) crash GNU patch.
     PATH = "${tools.uutils}/bin:${tools.git}/bin";
     args = [ "--noprofile" "--norc" "-c" (''
       set -eu
@@ -50,6 +52,79 @@ let
 
   bootloaderUpstream = fetch pins.bootloader;
   kernelUpstream = fetch pins.kernel;
+  # The repository's committed lock for base/initfs/tools (initfs-tools.nix).
+  initfsToolsLock = ./initfs-tools-Cargo.lock;
+
+  snixUpstreamCheckout = fetch pins.snix;
+  # snix-redox's own crate (Cargo.toml, Cargo.lock, src, vendor-patches),
+  # staged by snix-source-bundle.nix.
+  snixRedox = ./snix-redox;
+  snixProtosVendor = vendor {
+    name = "snix-protos-vendor";
+    lockFiles = [ ./snix-protos/Cargo.lock ];
+  };
+  # Redox has no protoc; this pure-Rust compiler writes the descriptor sets.
+  snixProtos = derivation {
+    name = "snix-protos";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.sysroot}/bin:${tools.rustc}/bin:${tools.llvm}/bin:${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin";
+    LD_LIBRARY_PATH = "${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib";
+    # The sysroot's cc reaches the seed's linker through these, as in
+    # build-snix.nix.
+    PI_LLD = "${tools.lldWrapper}/bin/lld-wrapper";
+    PI_LLD_REAL = "${tools.llvm}/bin/ld.lld";
+    PI_CLANG = "${tools.llvm}/bin/clang";
+    # rustc on Redox panics when it asks for the processor count.
+    RAYON_NUM_THREADS = "4";
+    CARGO_INCREMENTAL = "0";
+    cargoConfig = snixProtosVendor.cargoConfig;
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      export HOME="$TMPDIR" CARGO_HOME="$TMPDIR/cargo-home"
+      mkdir -p "$CARGO_HOME"
+      printf '%s\n' "$cargoConfig" > "$CARGO_HOME/config.toml"
+      cp -r ${./snix-protos} "$TMPDIR/snix-protos"
+      chmod -R u+w "$TMPDIR/snix-protos"
+      cargo build --offline --locked -j1 \
+        --manifest-path "$TMPDIR/snix-protos/Cargo.toml" --target-dir "$TMPDIR/target"
+      mkdir -p "$out/bin"
+      cp "$TMPDIR/target/debug/snix-protos" "$out/bin/snix-protos"
+    '' ];
+  };
+  # The crates snix-redox builds against, patched as snix-upstream-source.nix
+  # patches them on the host, with the descriptor sets their build scripts load.
+  snixUpstream = derivation {
+    name = "snix-upstream-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      mkdir -p "$out/cli" "$out/snix"
+      for crate in nix-compat nix-compat-derive eval glue store castore build serde tracing cli/base; do
+        cp -r "${snixUpstreamCheckout}/snix/$crate" "$out/$crate"
+      done
+      chmod -R u+w "$out"
+      cd "$out"
+      git apply -p1 ${./snix-upstream.patch}
+      # The build scripts name their protos snix/<crate>/protos/...
+      for crate in castore store build; do
+        ln -s "../$crate" "snix/$crate"
+      done
+      protos=${snixProtos}/bin/snix-protos
+      "$protos" castore/protos/snix.castore.v1.bin "$out" \
+        snix/castore/protos/castore.proto \
+        snix/castore/protos/rpc_blobstore.proto \
+        snix/castore/protos/rpc_directory.proto
+      "$protos" store/protos/snix.store.v1.bin "$out" \
+        snix/store/protos/pathinfo.proto \
+        snix/store/protos/rpc_pathinfo.proto
+      "$protos" build/protos/snix.build.v1.bin "$out" \
+        snix/build/protos/build.proto \
+        snix/build/protos/rpc_build.proto
+    '' ];
+  };
 in
 {
   inherit rustSource;
@@ -70,10 +145,57 @@ in
     name = "redox-bootloader-vendor";
     lockFiles = [ "${bootloaderUpstream}/Cargo.lock" ];
     stagedLocks = [ rustLock ];
+    vendorGit = false;
   };
   kernelVendor = vendor {
     name = "redox-kernel-vendor";
     lockFiles = [ "${kernelUpstream}/Cargo.lock" ];
     stagedLocks = [ rustLock ];
+    vendorGit = false;
+  };
+
+  # base/initfs/tools built on its own: base's initfs tree, a workspace root
+  # for its inherited dependencies, the committed lock and the size patch.
+  initfsTools = derivation {
+    name = "redox-initfs-tools-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      mkdir -p "$out"
+      cp -r ${fetch pins.base}/initfs "$out/initfs"
+      cp ${./initfs-tools-workspace.toml} "$out/Cargo.toml"
+      cp ${initfsToolsLock} "$out/Cargo.lock"
+      chmod -R u+w "$out"
+      cd "$out"
+      git apply -p1 ${./initfs-tools.patch}
+    '' ];
+  };
+  initfsToolsVendor = vendor {
+    name = "redox-initfs-tools-vendor";
+    lockFiles = [ initfsToolsLock ];
+  };
+
+  inherit snixProtos snixUpstream;
+  # snix-redox with the prepared crates as upstream/ and its [patch] edit.
+  snixSource = derivation {
+    name = "snix-redox-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      cp -r ${snixRedox} "$out"
+      cp -r ${snixUpstream} "$out/upstream"
+      chmod -R u+w "$out"
+      cd "$out"
+      git apply -p1 ${./snix-redox-cargo.patch}
+    '' ];
+  };
+  # Its crates.io dependencies and git dependencies.
+  snixVendor = vendor {
+    name = "snix-redox-vendor";
+    lockFiles = [ ./snix-redox/Cargo.lock ];
   };
 }

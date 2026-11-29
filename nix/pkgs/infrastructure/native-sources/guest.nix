@@ -1,4 +1,4 @@
-# The guest's source set, shared by the kernel and bootloader recipes. One
+# The guest's source set, shared by the native rebuild and Snix recipes. One
 # import per evaluation, so each pinned tree and lock file is read once.
 import ./. {
   system = "x86_64-unknown-redox";

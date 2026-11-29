@@ -41,6 +41,9 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./native-sources/cargo-vendor.nix} $out/sources/cargo-vendor.nix
   cp ${./native-sources/kernel.patch} $out/sources/kernel.patch
   cp ${./native-sources/bootloader.patch} $out/sources/bootloader.patch
+  cp ${./native-sources/initfs-tools.patch} $out/sources/initfs-tools.patch
+  cp ${./native-sources/initfs-tools-workspace.toml} $out/sources/initfs-tools-workspace.toml
+  cp ${./initfs-tools-Cargo.lock} $out/sources/initfs-tools-Cargo.lock
   cp ${./native-sources/rust-src-Cargo.lock} $out/sources/rust-src-Cargo.lock
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 

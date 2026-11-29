@@ -1,61 +1,41 @@
-# snix-source-bundle - Source code + vendored dependencies for self-compiling snix on Redox
+# snix-source-bundle - Recipes for self-compiling snix on Redox
 #
-# Creates a directory with the full snix-redox source tree, upstream snix
-# crates, and all crate dependencies vendored, ready for `cargo build --offline`
-# on the guest.
+# Layout on guest:
+#   /usr/src/snix-redox/
+#     build.nix, build-snix.sh, stage0-tools.nix
+#     sources/
+#       default.nix, guest.nix, cargo-vendor.nix
+#       snix-upstream.patch    — Redox changes to the pinned Snix crates
+#       snix-redox-cargo.patch — the guest build's [patch.crates-io] entries
+#       snix-protos/           — pure-Rust descriptor-set compiler (no protoc)
+#       snix-redox/            — this repository's crate: Cargo.toml,
+#                                Cargo.lock, src, vendor-patches
+#       pins.json              — upstream revisions and hashes
+#
+# The guest fetches the pinned Snix monorepo and every crate itself, applies
+# the patches, writes the descriptor sets and assembles the vendor directory.
+# No host-prepared upstream tree, vendor directory or descriptor set is staged.
 
-{ pkgs, snix-redox-src, seedPackages }:
+{ pkgs, snix-redox-src, seedPackages, sourcePins }:
 
 let
   stage0Tools = import ./stage0-tools.nix { inherit seedPackages; };
-  # Same source tree as the host cross-build and host unit tests.
-  combinedSrc = import ./snix-combined-src.nix { inherit pkgs snix-redox-src; };
-
-  # Vendor all crate dependencies from the lockfile
-  vendoredDeps = pkgs.rustPlatform.fetchCargoVendor {
-    name = "snix-redox-vendor";
-    src = combinedSrc;
-    # Includes the scheme ABI revision shared with the refreshed base daemons.
-    hash = "sha256-imN+8Jg1BN4VKOTf7CdR0Vpmbtv2gvUSMp/Eh74LaEg=";
-  };
 in
-pkgs.runCommand "snix-source-bundle" { passthru = { inherit combinedSrc; }; } ''
-  mkdir -p $out/.cargo
-
-  # Copy source tree with upstream crates
-  cp ${combinedSrc}/Cargo.toml $out/
-  cp ${combinedSrc}/Cargo.lock $out/
-  # All proc-macro crates now build from the real vendored sources. The
-  # serde/prost/thiserror derives and the remaining derive crates are covered
-  # by the guest build proof; clap_derive, pin-project-internal, tokio-macros
-  # and serde_with_macros were unused patch candidates. Keep only the
-  # non-proc-macro dependency patches that the resolution still selects.
-  ${pkgs.perl}/bin/perl -0pi -e 's#(tracing-attributes = \{ path = "vendor-patches/tracing-attributes-0\.1\.31" \}\n)#$1reqwest-middleware = { path = "vendor-patches/reqwest-middleware-0.5.1" }\nreqwest-tracing = { path = "vendor-patches/reqwest-tracing-0.6.0" }\nautocfg = { path = "vendor-patches/autocfg-1.5.0" }\nserde_qs = { path = "vendor-patches/serde_qs-0.12.0" }\ntonic-health = { path = "vendor-patches/tonic-health-0.13.1" }\ntower = { path = "vendor-patches/tower-0.4.13" }\n#' $out/Cargo.toml
-  cp -r ${combinedSrc}/src $out/src
-  cp -r ${combinedSrc}/upstream $out/upstream
-  if [ -d ${combinedSrc}/vendor-patches ]; then
-    cp -r ${combinedSrc}/vendor-patches $out/vendor-patches
-  fi
-
-  # Copy vendored dependencies
-  cp -r ${vendoredDeps} $out/vendor
-
-  # Builder script and Nix derivation for snix build --file
+pkgs.runCommand "snix-source-bundle" { } ''
+  mkdir -p $out/sources/snix-redox
   cp ${./build-snix.sh} $out/build-snix.sh
   cp ${./build-snix.nix} $out/build.nix
   printf '%s\n' ${pkgs.lib.escapeShellArg ("{\n" + pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: value: "  ${name} = builtins.storePath \"${value}\";\n") stage0Tools) + "}")} > $out/stage0-tools.nix
 
-  # Reuse fetchCargoVendor's exact registry/git ordering and revision pins.
-  # A new git dependency can renumber source-git-N directories.
-  substitute ${vendoredDeps}/.cargo/config.toml $out/.cargo/config.toml \
-    --replace-fail '@vendor@' 'vendor'
-  cat >> $out/.cargo/config.toml <<'EOF'
+  cp ${./native-sources/default.nix} $out/sources/default.nix
+  cp ${./native-sources/guest.nix} $out/sources/guest.nix
+  cp ${./native-sources/cargo-vendor.nix} $out/sources/cargo-vendor.nix
+  cp ${./native-sources/snix-upstream.patch} $out/sources/snix-upstream.patch
+  cp ${./native-sources/snix-redox-cargo.patch} $out/sources/snix-redox-cargo.patch
+  cp -r ${./native-sources/snix-protos} $out/sources/snix-protos
+  cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
-[build]
-target = "x86_64-unknown-redox"
-
-[target.x86_64-unknown-redox]
-linker = "${stage0Tools.sysroot}/bin/cc"
-EOF
+  cp ${snix-redox-src}/Cargo.toml ${snix-redox-src}/Cargo.lock $out/sources/snix-redox/
+  cp -r ${snix-redox-src}/src $out/sources/snix-redox/src
+  cp -r ${snix-redox-src}/vendor-patches $out/sources/snix-redox/vendor-patches
 ''
-

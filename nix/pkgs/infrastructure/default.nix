@@ -57,7 +57,7 @@ in
 
   # Host-evaluated bootstrap data is explicit; build.nix itself runs on Redox.
   mkNativeSystemSourceBundle = args: import ./native-system-source-bundle.nix (
-    { inherit pkgs lib initfsTools; } // args
+    { inherit pkgs lib; } // args
   );
 
   # QEMU runners factory - requires diskImage and bootloader

@@ -22,13 +22,17 @@ The assembly entry points are:
 | [`snix-upstream-source.nix`](../nix/pkgs/infrastructure/snix-upstream-source.nix) | Fetch the upstream pin, extract the required crates, and transform their manifests, sources, and build scripts |
 | [`packages.nix`](../nix/flake-modules/packages.nix) | Compose the source and construct the Redox cross-package using the unit2nix build plan |
 | [`checks.nix`](../nix/flake-modules/checks.nix) | Host-side Rust validation using the combined source |
-| [`snix-source-bundle.nix`](../nix/pkgs/infrastructure/snix-source-bundle.nix) | Assemble the separate guest-native source bundle, vendor dependencies, and apply native-only accommodations |
+| [`snix-source-bundle.nix`](../nix/pkgs/infrastructure/snix-source-bundle.nix) | Stage the guest-native recipes, patches, pins and snix-redox's own crate; the guest prepares the upstream crates, descriptor sets and vendor directory ([`native-sources/`](../nix/pkgs/infrastructure/native-sources/default.nix)) |
 | [`build-snix.sh`](../nix/pkgs/infrastructure/build-snix.sh) | Run the guest-native offline Cargo build through a Nix derivation |
 
 Most upstream transformations are in `snix-upstream-source.nix`, not standalone
 files under `snix-redox/patches/`. The patch directory alone is not a complete
 inventory. For local development, `snix-redox/upstream` is a symlink to the
 assembled upstream output; Nix builds populate that tree in the combined source.
+The guest reproduces the same tree from the pinned checkout with
+[`native-sources/snix-upstream.patch`](../nix/pkgs/infrastructure/native-sources/snix-upstream.patch);
+the `snix-source-agreement` check fails when the transforms and the patch
+diverge, so regenerate the patch after changing a transform.
 
 ## Changes to upstream Snix crates
 
@@ -54,9 +58,13 @@ The upstream assembly applies these adaptations:
 - **HTTP initialization:** make upstream glue's HTTP client optional so client
   construction failure does not prevent offline evaluation/building. This is
   not a TLS-verification bypass; unavailable-client call sites can still fail.
-- **Protobuf generation:** ship descriptor sets generated on the host and patch
+- **Protobuf generation:** ship descriptor sets with the source tree and patch
   the three upstream build scripts to decode them with `prost` and generate Rust
-  modules with `tonic-build`/`prost-build`; no guest `protoc` is needed.
+  modules with `tonic-build`/`prost-build`; no guest `protoc` is needed. The
+  host writes them with `protoc`; the guest writes them with
+  [`snix-protos`](../nix/pkgs/infrastructure/native-sources/snix-protos/src/main.rs),
+  a pure-Rust (protox) compiler it builds first. The two sets differ only in
+  the order of their source-location entries.
 
 The workspace selects rustls with the `ring` provider instead of `aws-lc-rs` for
 relibc compatibility. The local cache/download paths also use synchronous
@@ -109,15 +117,19 @@ workspace overrides `tonic`, `futures-macro`, and `tracing-attributes`:
 - The tracing attribute replacement passes the annotated item through without
   adding the upstream instrumentation.
 
-The guest source bundle adds further transformations to its copied manifest and
+The guest source bundle adds further transformations to its manifest and
 source tree. These are **not automatically part of the normal cross-package**:
 
-- Protobuf descriptor sets are generated on the host, but the Rust modules are
-  generated inside each build by `tonic-build`; no `generated-protos` sources
-  or guest `protoc` execution are involved.
-- Offline vendoring, the Redox linker, and Rayon's thread count. Cargo keeps its
-  default jobs, codegen units, unwinding, debuginfo and the default
-  curve25519-dalek backend.
+- The guest fetches the pinned Snix checkout, applies the upstream patch,
+  writes the descriptor sets with `snix-protos`, and applies
+  [`snix-redox-cargo.patch`](../nix/pkgs/infrastructure/native-sources/snix-redox-cargo.patch)
+  (extra `[patch.crates-io]` entries). The Rust modules are generated inside
+  each build by `tonic-build`; no `generated-protos` sources or guest `protoc`
+  execution are involved.
+- Offline vendoring, assembled in the guest from `Cargo.lock` (crates.io
+  checksums and locked git commits), the Redox linker, and Rayon's thread
+  count. Cargo keeps its default jobs, codegen units, unwinding, debuginfo and
+  the default curve25519-dalek backend. The guest needs network access.
 
 ### Native dependency replacements are not all semantics-preserving
 

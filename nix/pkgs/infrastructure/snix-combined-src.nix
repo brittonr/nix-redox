@@ -1,6 +1,7 @@
-# Single source tree for the host cross-build, the guest source bundle, and
-# the host unit tests. Keeping one derivation means a source or upstream-patch
-# change cannot reach one build path without the others.
+# Single source tree for the host cross-build and the host unit tests. Keeping
+# one derivation means a source or upstream-patch change cannot reach one build
+# path without the other. The guest prepares its own copy (native-sources/);
+# the snix-source-agreement check keeps the two in step.
 { pkgs, snix-redox-src }:
 
 let

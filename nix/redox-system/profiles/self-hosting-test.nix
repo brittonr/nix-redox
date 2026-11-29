@@ -3083,11 +3083,11 @@ HELLONIX
                           echo "FUNC_TEST:snix-src-present:FAIL:source bundle not found at /usr/src/snix-redox"
                         end
 
-                        # Check if vendor directory exists
-                        if exists -d /usr/src/snix-redox/vendor
-                          echo "FUNC_TEST:snix-vendor-present:PASS"
+                        # The guest prepares the Snix sources and crates itself
+                        if exists -f /usr/src/snix-redox/sources/default.nix
+                          echo "FUNC_TEST:snix-sources-present:PASS"
                         else
-                          echo "FUNC_TEST:snix-vendor-present:FAIL:vendor dir not found"
+                          echo "FUNC_TEST:snix-sources-present:FAIL:sources/default.nix not found"
                         end
 
                         # ══════════════════════════════════════════════
@@ -3450,7 +3450,7 @@ TOMLEOF
                             SECONDDIR=/tmp/snix-second-build
                             rm -rf "$SECONDDIR"
                             mkdir -p "$SECONDDIR"
-                            /nix/system/profile/bin/sed "s|import ./stage0-tools.nix|import /usr/src/snix-redox/stage0-tools.nix|" /usr/src/snix-redox/build.nix > "$SECONDDIR/build.nix"
+                            /nix/system/profile/bin/sed "s|import ./|import /usr/src/snix-redox/|" /usr/src/snix-redox/build.nix > "$SECONDDIR/build.nix"
                             /nix/system/profile/bin/sed -i "s|^  args = .*|  SECOND_BUILD = \"1\";\n  args = [ \"/usr/src/snix-redox/build-snix.sh\" \"second\" ];|" "$SECONDDIR/build.nix"
                             /bin/snix eval --file "$SECONDDIR/build.nix" > "$SECONDDIR/eval-out" 2> "$SECONDDIR/eval-err"
                             EVAL_EXIT=$?

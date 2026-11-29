@@ -192,7 +192,8 @@ proof_hostname="native-kernel-boot-proof"
 
 # Both recipes fetch pinned sources and crates; wait for a DHCP address first.
 network_address=""
-for attempt in $(seq 1 120); do
+# The seed has no seq; count in Bash.
+for ((attempt = 0; attempt < 120; attempt++)); do
   if [ -f /scheme/netcfg/ifaces/eth0/addr/list ]; then
     network_address=$(cat /scheme/netcfg/ifaces/eth0/addr/list)
     case "$network_address" in

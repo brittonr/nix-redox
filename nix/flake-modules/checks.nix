@@ -138,20 +138,32 @@ let
         touch $out
       '';
 
-      # The host cross-build, host unit tests, and guest source bundle must
-      # consume one Snix source tree. The bundle exposes its tree so a future
-      # divergence fails here instead of surfacing as a guest-only build bug.
+      # The host cross-build and host unit tests consume snix-upstream-source;
+      # the guest prepares the same crates from the pinned checkout with
+      # native-sources/snix-upstream.patch. A drift between the host
+      # transforms and the guest patch fails here instead of surfacing as a
+      # guest-only build bug. Descriptor sets and the snix/ proto links are
+      # generated on each side.
       snix-source-agreement =
         let
-          hostSource = import ../pkgs/infrastructure/snix-combined-src.nix {
-            inherit pkgs;
-            snix-redox-src = ../../snix-redox;
-          };
-          guestSource = packages.snix-source-bundle.combinedSrc;
+          upstream = import ../pkgs/infrastructure/snix-upstream-source.nix { inherit pkgs; };
+          patches = ../pkgs/infrastructure/native-sources;
         in
-        pkgs.runCommand "check-snix-source-agreement" { } ''
-          test "${hostSource}" = "${guestSource}"
-          diff -r ${hostSource} ${guestSource} --exclude=.cargo --exclude=vendor
+        pkgs.runCommand "check-snix-source-agreement" { nativeBuildInputs = [ pkgs.git ]; } ''
+          mkdir -p guest/cli
+          for crate in nix-compat nix-compat-derive eval glue store castore build serde tracing cli/base; do
+            cp -r ${upstream.src}/snix/$crate guest/$crate
+          done
+          chmod -R u+w guest
+          (cd guest && git apply -p1 ${patches + "/snix-upstream.patch"})
+          cp -r ${upstream} host
+          chmod -R u+w host
+          rm -r host/snix
+          find host -name '*.bin' -delete
+          diff -r host guest
+
+          cp ${../../snix-redox/Cargo.toml} Cargo.toml
+          git apply --check -p1 ${patches + "/snix-redox-cargo.patch"}
           touch $out
         '';
 

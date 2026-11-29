@@ -427,11 +427,12 @@ let
     channelCache = channelUpdateCache;
   };
 
-  # snix source bundle for self-compile test
+  # snix self-compile recipes; the guest prepares the sources (native-sources/)
   snixSourceBundle = import ../pkgs/infrastructure/snix-source-bundle.nix {
     inherit pkgs;
     snix-redox-src = ../../snix-redox;
     seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
+    sourcePins = nativeSourcePins;
   };
 
   # ripgrep source bundle for flake-build-ripgrep test
@@ -456,13 +457,16 @@ let
     seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
   };
 
+  # Upstream pins for guest-side source preparation (native-sources/).
+  nativeSourcePins = import ../pkgs/infrastructure/native-sources/pins.nix {
+    lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
+    inherit (sharedEnv.config) rustNightlyDate;
+  };
+
   nativeKernelRebuildBundle = import ../pkgs/infrastructure/native-kernel-rebuild-bundle.nix {
     inherit pkgs lib redoxTarget;
     seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
-    sourcePins = import ../pkgs/infrastructure/native-sources/pins.nix {
-      lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
-      inherit (sharedEnv.config) rustNightlyDate;
-    };
+    sourcePins = nativeSourcePins;
   };
 
   nativeSystemBundle = modularPkgs.infrastructure.mkNativeSystemSourceBundle (
@@ -524,11 +528,13 @@ let
         echo "[audit-snix-source-bundle] bundle=$bundle"
         ${pkgs.python3}/bin/python3 - "$bundle" <<'PY'
     from pathlib import Path
+    import json
     import sys
     import tomllib
 
     bundle = Path(sys.argv[1])
-    manifest_path = bundle / "Cargo.toml"
+    crate = Path("sources/snix-redox")
+    manifest_path = bundle / crate / "Cargo.toml"
     if not manifest_path.is_file():
         print(f"[audit-snix-source-bundle] missing manifest: {manifest_path}", file=sys.stderr)
         sys.exit(1)
@@ -545,10 +551,35 @@ let
             missing.append(rel)
 
 
-    for rel in ("build.nix", "build-snix.sh", ".cargo/config.toml"):
+    for rel in (
+        "build.nix",
+        "build-snix.sh",
+        "stage0-tools.nix",
+        "sources/default.nix",
+        "sources/guest.nix",
+        "sources/cargo-vendor.nix",
+        "sources/snix-upstream.patch",
+        "sources/snix-redox-cargo.patch",
+        "sources/snix-protos/Cargo.toml",
+        "sources/snix-protos/Cargo.lock",
+        "sources/snix-protos/src/main.rs",
+        "sources/pins.json",
+        f"{crate}/Cargo.lock",
+    ):
         expect(rel)
-    for rel in ("vendor", "vendor/source-registry-0", "vendor/source-git-0"):
+    for rel in (f"{crate}/src", f"{crate}/vendor-patches"):
         expect(rel, "dir")
+    # The guest prepares the upstream crates, descriptor sets and vendor
+    # directory itself; host-prepared copies must not reappear.
+    for rel in ("vendor", "upstream", ".cargo", f"{crate}/vendor", f"{crate}/upstream"):
+        checked.append(rel)
+        if (bundle / rel).exists():
+            missing.append(f"{rel} (host-prepared tree present)")
+    for path in bundle.rglob("*.bin"):
+        missing.append(f"{path.relative_to(bundle)} (host-prepared descriptor set present)")
+    pins_path = bundle / "sources/pins.json"
+    if pins_path.is_file() and "snix" not in json.loads(pins_path.read_text()):
+        missing.append("sources/pins.json has no snix pin")
 
     manifest = tomllib.loads(manifest_path.read_text())
     bins = manifest.get("bin", [])
@@ -559,14 +590,7 @@ let
 
     snix_bin_path = snix_bin.get("path")
     if snix_bin_path:
-        expect(snix_bin_path)
-
-    for rel in (
-        "upstream/castore/protos/snix.castore.v1.bin",
-        "upstream/store/protos/snix.store.v1.bin",
-        "upstream/build/protos/snix.build.v1.bin",
-    ):
-        expect(rel)
+        expect(f"{crate}/{snix_bin_path}")
 
     if missing:
         print("[audit-snix-source-bundle] missing paths:", file=sys.stderr)
@@ -581,7 +605,7 @@ let
             continue
         rel = entry.get("path")
         if rel:
-            status = "present" if (bundle / rel).exists() else "not bundled"
+            status = "present" if (bundle / crate / rel).exists() else "not bundled"
             print(f"  skipped bin {entry.get('name', '<unnamed>')}: {rel} ({status})")
     PY
   '';
@@ -631,6 +655,9 @@ let
         "sources/guest.nix",
         "sources/bootloader.patch",
         "sources/rust-src-Cargo.lock",
+        "sources/initfs-tools.patch",
+        "sources/initfs-tools-workspace.toml",
+        "sources/initfs-tools-Cargo.lock",
         "sources/pins.json",
     ):
         expect(rel)
@@ -792,6 +819,8 @@ let
     # tests before that phase and rebuilds the whole system from source after
     # it; a 4h budget cut the 2026-10-26 run off inside source-rebuild.
     defaultTimeout = 21600;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
   };
   selfHostingTest = wrapFunctionalTest {
     base = selfHostingTestRaw;
@@ -810,6 +839,8 @@ let
     memoryMB = 8192;
     cpus = 4;
     defaultTimeout = 25200;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
   };
   snixSecondBuildTest = wrapFunctionalTest {
     base = snixSecondBuildTestRaw;
@@ -833,6 +864,8 @@ let
     # after stderr progress stops; keep enough timeout to distinguish slow
     # completion from a real hang.
     defaultTimeout = 9000;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
   };
   snixCompileTest = wrapFunctionalTest {
     base = snixCompileTestRaw;
@@ -856,7 +889,10 @@ let
     inherit bootloader;
     memoryMB = 8192;
     cpus = 4;
-    defaultTimeout = 600; # 4 sandbox builds, ~2 min each
+    # 4 sandbox builds, ~2 min each, after the guest assembles the Snix
+    # vendor directory over SLiRP for the proc-macro fixture.
+    defaultTimeout = 2400;
+    qemuExtraArgs = "-netdev user,id=net0 -device e1000,netdev=net0";
   };
   snixSandboxTest = wrapFunctionalTest {
     base = snixSandboxTestRaw;

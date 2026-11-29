@@ -29,11 +29,32 @@ let
                           echo "FUNC_TEST:snix-src-present:FAIL:/usr/src/snix-redox/build.nix missing"
                         end
 
-                        if exists -d /usr/src/snix-redox/vendor
-                          echo "FUNC_TEST:snix-vendor-present:PASS"
+                        if exists -f /usr/src/snix-redox/sources/default.nix
+                          echo "FUNC_TEST:snix-sources-present:PASS"
                         else
-                          echo "FUNC_TEST:snix-vendor-present:FAIL:/usr/src/snix-redox/vendor missing"
+                          echo "FUNC_TEST:snix-sources-present:FAIL:/usr/src/snix-redox/sources/default.nix missing"
                         end
+
+                        # The build fetches the pinned Snix checkout and every
+                        # crate; wait for a DHCP address first.
+                        /nix/system/profile/bin/bash -c '
+                          address=""
+                          for ((attempt = 0; attempt < 120; attempt++)); do
+                            if [ -f /scheme/netcfg/ifaces/eth0/addr/list ]; then
+                              address=$(cat /scheme/netcfg/ifaces/eth0/addr/list)
+                              case "$address" in
+                              "" | 0.0.0.0* | "Not configured"*) address="" ;;
+                              *) break ;;
+                              esac
+                            fi
+                            sleep 1
+                          done
+                          if [ -n "$address" ]; then
+                            echo "FUNC_TEST:guest-network-address:PASS"
+                          else
+                            echo "FUNC_TEST:guest-network-address:FAIL:no DHCP address on eth0"
+                          fi
+                        '
 
                         if exists -f /nix/system/profile/bin/ld.lld
                           echo "FUNC_TEST:lld-exists:PASS"

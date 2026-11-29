@@ -2,7 +2,6 @@
 {
   pkgs,
   lib,
-  initfsTools,
   nativeKernelRebuildBundle,
   nixpkgsLib,
   seedConfig,
@@ -33,7 +32,7 @@ let
   });
 in
 pkgs.runCommand "native-system-source-bundle" { } ''
-  mkdir -p $out/renderers $out/initfs-tools $out/packages $out/lib
+  mkdir -p $out/renderers $out/packages $out/lib
   cp ${./native-system-build.nix} $out/build.nix
   cp ${./native-initfs-tools-build.nix} $out/tools.nix
   cp ${seed} $out/seed.json
@@ -43,8 +42,6 @@ pkgs.runCommand "native-system-source-bundle" { } ''
   cp ${../../redox-system/modules/build/pcid.nix} $out/renderers/pcid.nix
   cp ${../../redox-system/modules/build/initfs.nix} $out/renderers/initfs.nix
   cp -r ${seedEtc} $out/seed-etc
-  cp -r ${initfsTools.initfsToolsSrc}/. $out/initfs-tools/
-  cp -r ${initfsTools.mergedVendor} $out/initfs-tools/vendor
   cp -r ${base} $out/packages/base
   cp -r ${bootstrap} $out/packages/bootstrap
   cp -r ${ion} $out/packages/ion

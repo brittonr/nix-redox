@@ -2,10 +2,11 @@
 # Builder script for self-compiling snix on Redox OS.
 # Called by snix build --file build.nix as a Nix derivation builder.
 #
-# Expects:
-#   $out    — Nix output path (set by snix)
-#   $TMPDIR — writable temp directory (set by snix)
-#   Source bundle at /usr/src/snix-redox with vendor/ and .cargo/config.toml
+# Expects (from build.nix, prepared in the guest from pinned upstream sources):
+#   $out         — Nix output path (set by snix)
+#   $TMPDIR      — writable temp directory (set by snix)
+#   $source      — snix-redox with the patched upstream crates as upstream/
+#   $cargoConfig — source replacement with the guest-assembled $vendor
 
 set -e
 
@@ -26,16 +27,22 @@ export CARGO_TERM_PROGRESS_WIDTH="${CARGO_TERM_PROGRESS_WIDTH:-80}"
 
 mkdir -p "$CARGO_HOME" "$out/bin"
 
-# Copy source to a writable directory (source bundle is read-only)
+# Copy source to a writable directory (store paths are read-only)
 SRCDIR="$TMPDIR/snix-src"
 mkdir -p "$SRCDIR"
-cp -r /usr/src/snix-redox/. "$SRCDIR"
+cp -r "${source:?}/." "$SRCDIR"
+chmod -R u+w "$SRCDIR"
 
-# Ensure .cargo/config.toml survived the copy (defensive; dotfiles should copy)
 mkdir -p "$SRCDIR/.cargo"
-if [ ! -f "$SRCDIR/.cargo/config.toml" ]; then
-  cp /usr/src/snix-redox/.cargo/config.toml "$SRCDIR/.cargo/config.toml"
-fi
+cat >"$SRCDIR/.cargo/config.toml" <<CFG
+${cargoConfig:?}
+
+[build]
+target = "x86_64-unknown-redox"
+
+[target.x86_64-unknown-redox]
+linker = "${NIX_CC:?}"
+CFG
 
 cd "$SRCDIR"
 export PROTO_ROOT="$SRCDIR/upstream"

@@ -17,6 +17,9 @@ in
   kernel = git "kernel-src";
   redox-path = git "redox-path-src";
   kernel-fdt = git "kernel-fdt-src";
+  base = git "base-src";
+  # Not a flake input: the host fetches it in snix-upstream-source.nix.
+  snix = import ./snix-pin.nix;
   # The `rust-src` component of the pinned nightly. Update the hash with
   # `rustNightlyDate` in redox-env.nix.
   rust-src = {

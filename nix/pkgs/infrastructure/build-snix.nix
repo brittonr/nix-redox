@@ -2,6 +2,7 @@
 # Usage on guest: snix build --file /usr/src/snix-redox/build.nix
 let
   tools = import ./stage0-tools.nix;
+  sources = import ./sources/guest.nix;
 in
 derivation {
   name = "snix-self-compiled";
@@ -19,5 +20,9 @@ derivation {
   PI_LLD = "${tools.lldWrapper}/bin/lld-wrapper";
   PI_LLD_REAL = "${tools.llvm}/bin/ld.lld";
   PI_CLANG = "${tools.llvm}/bin/clang";
+  # Prepared in the guest from the pinned Snix monorepo and crates.
+  source = sources.snixSource;
+  vendor = sources.snixVendor;
+  cargoConfig = sources.snixVendor.cargoConfig;
   args = [ "/usr/src/snix-redox/build-snix.sh" ];
 }

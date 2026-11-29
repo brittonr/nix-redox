@@ -1,0 +1,11 @@
+--- a/initfs/tools/src/lib.rs
++++ b/initfs/tools/src/lib.rs
+@@ -16,7 +16,7 @@
+ pub const DEFAULT_MAX_SIZE: u64 = 256 * MEBIBYTE;
+ 
+ #[cfg(not(debug_assertions))]
+-pub const DEFAULT_MAX_SIZE: u64 = 64 * MEBIBYTE;
++pub const DEFAULT_MAX_SIZE: u64 = 256 * MEBIBYTE;
+ 
+ // FIXME make this configurable to handle systems with 16k and 64k pages.
+ const PAGE_SIZE: u16 = 4096;
