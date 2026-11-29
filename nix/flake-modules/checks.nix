@@ -167,6 +167,72 @@ let
           touch $out
         '';
 
+      # The host builds base from base-src-patched (nix/pkgs/system/base.nix)
+      # and patches the vendored acpi crate with a script; the guest applies
+      # native-sources/base.patch to pristine base-src and acpi.patch to the
+      # vendored crate. The guest checks out base's Redox git dependencies at
+      # the tree root where the host names their store paths, and carries
+      # cargo's lock for them; everything else must match.
+      base-source-agreement =
+        let
+          inherit (self) inputs;
+          patches = ../pkgs/infrastructure/native-sources;
+          lock = builtins.fromTOML (builtins.readFile "${inputs.base-src}/Cargo.lock");
+          acpiSource = (lib.findFirst (p: p.name == "acpi") null lock.package).source;
+          acpi = builtins.fetchGit {
+            url = "https://gitlab.redox-os.org/redox-os/acpi.git";
+            rev = lib.last (lib.splitString "#" acpiSource);
+            allRefs = true;
+          };
+          inTree = [
+            {
+              store = "${inputs.relibc-src}/";
+              path = "relibc/";
+            }
+            {
+              store = "${inputs.redox-log-src}";
+              path = "redox-log";
+            }
+            {
+              store = "${inputs.orbclient-src}";
+              path = "orbclient";
+            }
+            {
+              store = "${inputs.redox-scheme-src}";
+              path = "redox-scheme";
+            }
+          ];
+        in
+        pkgs.runCommand "check-base-source-agreement"
+          {
+            nativeBuildInputs = [
+              pkgs.git
+              pkgs.python3
+            ];
+          }
+          ''
+            cp -r ${inputs.base-src} guest
+            chmod -R u+w guest
+            (cd guest && git apply -p1 ${patches + "/base.patch"})
+            cp -r ${packages.base.src} host
+            chmod -R u+w host
+            ${lib.concatMapStrings (dep: ''
+              sed -i 's|"${dep.store}|"${dep.path}|' host/Cargo.toml
+              sed -i 's|"${dep.store}|"../${dep.path}|' host/bootstrap/Cargo.toml
+            '') inTree}
+            sed -i 's|^exclude = \["bootstrap"\]$|exclude = ["bootstrap", "orbclient", "redox-log", "redox-scheme", "relibc"]|' host/Cargo.toml
+            rm host/Cargo.lock guest/Cargo.lock
+            diff -r host guest
+
+            cp -r ${acpi} acpi-host
+            cp -r ${acpi} acpi-guest
+            chmod -R u+w acpi-host acpi-guest
+            python3 ${../pkgs/patches/patch-acpi-match-opcode.py} acpi-host
+            (cd acpi-guest && git apply -p1 ${patches + "/acpi.patch"})
+            diff -r acpi-host acpi-guest
+            touch $out
+          '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

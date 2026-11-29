@@ -8,13 +8,15 @@
 #
 # `stagedLocks` are lock files evaluated from the bundle rather than a fetched
 # tree; each names the fetched copy it must equal byte for byte. Recipes whose
-# patch turns git dependencies into path dependencies set `vendorGit = false`.
+# patch turns git dependencies into path dependencies set `vendorGit = false`,
+# or name those repositories in `pathSources` to vendor the other git sources.
+# `patches` maps a vendored git crate (NAME-VERSION) to a patch applied to it.
 #
 # The result carries `cargoConfig`: the Cargo source replacement for crates.io
 # and every vendored git source.
 # `upstream` maps an https:// URL to where it is fetched (an optional mirror).
-{ system, bash, uutils, snix, upstream ? (url: url) }:
-{ name, lockFiles, stagedLocks ? [ ], vendorGit ? true }:
+{ system, bash, uutils, git, snix, upstream ? (url: url) }:
+{ name, lockFiles, stagedLocks ? [ ], vendorGit ? true, pathSources ? [ ], patches ? { } }:
 let
   registry = "registry+https://github.com/rust-lang/crates.io-index";
   lockPackages = lock: (builtins.fromTOML (builtins.readFile lock)).package or [ ];
@@ -31,13 +33,15 @@ let
     [ "/" "#" "?" "&" "=" "+" " " "%" ];
   sourced = builtins.filter (p: p ? source) packages;
   crates = unique id (builtins.filter (p: p.source == registry) sourced);
-  gitPackages = builtins.filter (p: vendorGit && parseGit p.source != null) sourced;
+  gitPackages = builtins.filter (p: vendorGit && parseGit p.source != null
+    && !builtins.elem (builtins.head (parseGit p.source)) pathSources) sourced;
   gitCrates = unique id gitPackages;
   gitSources = map (p: p.source) (unique (p: p.source) gitPackages);
   unsupported = builtins.filter (p: p.source != registry && parseGit p.source == null) sourced;
   collisions = builtins.filter (g: builtins.any (c: id c == id g) crates) gitCrates;
+  unknownPatches = builtins.filter (n: !builtins.any (p: id p == n) gitCrates) (builtins.attrNames patches);
 
-  git = source:
+  gitSource = source:
     let m = parseGit source; in {
       url = builtins.elemAt m 0;
       kind = builtins.elemAt m 2;
@@ -49,7 +53,7 @@ let
   manifestAt = dir: builtins.fromTOML (builtins.readFile "${dir}/Cargo.toml");
   gitCrateDir = p:
     let
-      tree = (git p.source).tree;
+      tree = (gitSource p.source).tree;
       members = (manifestAt tree).workspace.members or [ ];
       expand = member:
         let parent = builtins.substring 0 (builtins.stringLength member - 2) member; in
@@ -97,12 +101,14 @@ let
       ${uutils}/bin/cp -r ${gitCrateDir p} "$out/${id p}"
       ${uutils}/bin/chmod -R u+w "$out/${id p}"
       printf '%s' '{"files":{},"package":null}' > "$out/${id p}/.cargo-checksum.json"
-    '') gitCrates)) name ]
+    '' + (if patches ? ${id p} then ''
+      (cd "$out/${id p}" && ${git}/bin/git apply -p1 ${patches.${id p}})
+    '' else "")) gitCrates)) name ]
     ++ builtins.concatMap (p: [ p.checksum "${download p}" (id p) ]) crates;
   };
 
   gitReplacement = source:
-    let g = git source; in ''
+    let g = gitSource source; in ''
 
       [source."${source}"]
       git = "${g.url}"
@@ -114,6 +120,7 @@ let
 in
 if unsupported != [ ] then throw "cargo-vendor: unsupported source ${(builtins.head unsupported).source}"
 else if collisions != [ ] then throw "cargo-vendor: ${id (builtins.head collisions)} is both a crates.io and a git crate"
+else if unknownPatches != [ ] then throw "cargo-vendor: no vendored git crate ${builtins.head unknownPatches} to patch"
 else vendor // {
   cargoConfig = ''
     [source.crates-io]
@@ -124,7 +131,7 @@ else vendor // {
   '' + builtins.concatStringsSep "" (map gitReplacement gitSources);
   # Upstream locations a mirror must provide (mirror.nix).
   mirrorSources = {
-    git = map (source: { url = (git source).url; rev = builtins.elemAt (parseGit source) 4; }) gitSources;
+    git = map (source: { url = (gitSource source).url; rev = builtins.elemAt (parseGit source) 4; }) gitSources;
     files = map (p: {
       url = "https://static.crates.io/crates/${p.name}/${id p}.crate";
       sha256 = p.checksum;

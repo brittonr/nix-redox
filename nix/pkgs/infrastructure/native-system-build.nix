@@ -119,9 +119,8 @@ let
   # Built in the guest from pinned upstream sources, like the initfs tools.
   userspace = import ./userspace.nix;
   pkgs = {
-    base = ./packages/base;
     bootstrap = ./packages/bootstrap;
-    inherit (userspace) ion;
+    inherit (userspace) base ion;
     redoxfsTarget = userspace.redoxfs;
     initfsTools = tools;
   } // lib.optionalAttrs (builtins.pathExists ./packages/netutils) { netutils = ./packages/netutils; }

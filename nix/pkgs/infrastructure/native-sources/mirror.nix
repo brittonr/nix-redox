@@ -15,6 +15,7 @@ let
   vendors =
     (if has "rust-src-Cargo.lock" then [ set.bootloaderVendor set.kernelVendor ] else [ ])
     ++ (if has "initfs-tools-Cargo.lock" then [ set.initfsToolsVendor ] else [ ])
+    ++ (if has "base.patch" then [ set.baseVendor ] else [ ])
     ++ (if has "ion-Cargo.lock" then [ set.ionVendor set.redoxfsVendor ] else [ ])
     ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
   gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);

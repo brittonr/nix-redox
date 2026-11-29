@@ -12,7 +12,7 @@
 #       default.nix, guest.nix, cargo-vendor.nix, kernel.patch, bootloader.patch,
 #       rust-src-Cargo.lock (unmodified; checked against the fetched rust-src),
 #       initfs-tools.patch, initfs-tools-workspace.toml, initfs-tools-Cargo.lock,
-#       ion.patch, ion-Cargo.lock, redoxfs.patch
+#       base.patch, acpi.patch, ion.patch, ion-Cargo.lock, redoxfs.patch
 #       pins.json  — upstream revisions and hashes from flake.lock
 #
 # The guest fetches the pinned sources, rust-src and crates itself, applies the
@@ -47,6 +47,8 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./native-sources/initfs-tools-workspace.toml} $out/sources/initfs-tools-workspace.toml
   cp ${./initfs-tools-Cargo.lock} $out/sources/initfs-tools-Cargo.lock
   cp ${./native-sources/rust-src-Cargo.lock} $out/sources/rust-src-Cargo.lock
+  cp ${./native-sources/base.patch} $out/sources/base.patch
+  cp ${./native-sources/acpi.patch} $out/sources/acpi.patch
   cp ${./native-sources/ion.patch} $out/sources/ion.patch
   cp ${../userspace/ion-Cargo.lock} $out/sources/ion-Cargo.lock
   cp ${../../patches/redoxfs-fmap-generation.patch} $out/sources/redoxfs.patch

@@ -341,7 +341,7 @@ RUST
   local sources='import /usr/src/native-kernel-rebuild/sources/guest.nix' part
   # One bounded step per source so a stall names the fetch or patch it is in.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
-    ionVendor ion redoxfsVendor redoxfs; do
+    baseVendor base ionVendor ion redoxfsVendor redoxfs; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
   # Evaluate each graph piece, then the whole system, before the long build.

@@ -9,7 +9,6 @@
   seedEtc,
   seedPackages,
   bootstrap,
-  base,
   netutils ? null,
   userutils ? null,
 }:
@@ -22,7 +21,7 @@ let
     # These identities remain part of every native derivation, even when the
     # bootstrap packages are provided through the initial system profile.
     bootstrapInputs = map toString (
-      [ nativeKernelRebuildBundle seedEtc bootstrap base ]
+      [ nativeKernelRebuildBundle seedEtc bootstrap ]
       ++ map (p: p.storePath) seedPackages
       ++ lib.optional (netutils != null) netutils
       ++ lib.optional (userutils != null) userutils
@@ -41,7 +40,6 @@ pkgs.runCommand "native-system-source-bundle" { } ''
   cp ${../../redox-system/modules/build/pcid.nix} $out/renderers/pcid.nix
   cp ${../../redox-system/modules/build/initfs.nix} $out/renderers/initfs.nix
   cp -r ${seedEtc} $out/seed-etc
-  cp -r ${base} $out/packages/base
   cp -r ${bootstrap} $out/packages/bootstrap
   ${lib.optionalString (netutils != null) "cp -r ${netutils} $out/packages/netutils"}
   ${lib.optionalString (userutils != null) "cp -r ${userutils} $out/packages/userutils"}

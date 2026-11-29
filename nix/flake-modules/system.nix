@@ -479,7 +479,6 @@ let
       inherit nativeKernelRebuildBundle;
       nixpkgsLib = inputs.nixpkgs.outPath + "/lib";
       bootstrap = modularPkgs.infrastructure.bootstrap;
-      base = self'.packages.basePerCrate;
       inherit (modularPkgs.userspace) netutils;
       userutils = self'.packages.userutils;
     }
@@ -661,6 +660,8 @@ let
         "sources/initfs-tools.patch",
         "sources/initfs-tools-workspace.toml",
         "sources/initfs-tools-Cargo.lock",
+        "sources/base.patch",
+        "sources/acpi.patch",
         "sources/ion.patch",
         "sources/ion-Cargo.lock",
         "sources/redoxfs.patch",
@@ -673,7 +674,7 @@ let
         if (bundle / rel).exists():
             missing.append(f"{rel} (host-prepared tree present)")
     pins = json.loads((bundle / "sources/pins.json").read_text()) if (bundle / "sources/pins.json").is_file() else {}
-    for pin in ("bootloader", "kernel", "base", "ion", "redoxfs"):
+    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "ion", "redoxfs"):
         checked.append(f"sources/pins.json:{pin}")
         if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
             missing.append(f"sources/pins.json:{pin} (no pinned revision)")
@@ -976,7 +977,8 @@ let
     inherit bootloader;
     memoryMB = 8192;
     cpus = 4;
-    defaultTimeout = 14400;
+    # The guest also builds ion, redoxfs and base (~260 crates, one Cargo job).
+    defaultTimeout = 43200;
     # The seed fetches pinned bootloader sources and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
     nativeBootProof = {

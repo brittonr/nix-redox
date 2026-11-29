@@ -1,7 +1,8 @@
-# Guest-side preparation of the kernel, bootloader, initfs tools, ion, redoxfs
-# and Snix source bundles from pinned upstream sources. Evaluated by Snix
-# inside Redox; the host supplies only `pins` (from flake.lock), the patches
-# and lock files in this directory and, for Snix, snix-redox's own source.
+# Guest-side preparation of the kernel, bootloader, initfs tools, base, ion,
+# redoxfs and Snix source bundles from pinned upstream sources. Evaluated by
+# Snix inside Redox; the host supplies only `pins` (from flake.lock), the
+# patches and lock files in this directory and, for Snix, snix-redox's own
+# source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -12,7 +13,7 @@ let
     else mirror + "/" + builtins.substring 8 (builtins.stringLength url - 8) url;
   vendor = import ./cargo-vendor.nix {
     inherit system upstream;
-    inherit (tools) bash uutils snix;
+    inherit (tools) bash uutils git snix;
   };
   fetch = pin: builtins.fetchGit { url = upstream pin.url; inherit (pin) rev narHash; };
 
@@ -61,6 +62,10 @@ let
 
   bootloaderUpstream = fetch pins.bootloader;
   kernelUpstream = fetch pins.kernel;
+  baseUpstream = fetch pins.base;
+  # base.nix resolves these git dependencies to flake inputs; base.patch makes
+  # them path dependencies on the same pinned checkouts at the tree root.
+  baseDependencies = [ "relibc" "redox-log" "orbclient" "redox-scheme" ];
   # The repository's committed lock for base/initfs/tools (initfs-tools.nix).
   initfsToolsLock = ./initfs-tools-Cargo.lock;
   ionUpstream = fetch pins.ion;
@@ -178,7 +183,7 @@ in
     args = [ "--noprofile" "--norc" "-c" ''
       set -eu
       mkdir -p "$out"
-      cp -r ${fetch pins.base}/initfs "$out/initfs"
+      cp -r ${baseUpstream}/initfs "$out/initfs"
       cp ${./initfs-tools-workspace.toml} "$out/Cargo.toml"
       cp ${initfsToolsLock} "$out/Cargo.lock"
       chmod -R u+w "$out"
@@ -189,6 +194,19 @@ in
   initfsToolsVendor = vendor {
     name = "redox-initfs-tools-vendor";
     lockFiles = [ initfsToolsLock ];
+  };
+
+  # Every driver and daemon (nix/pkgs/system/base.nix). The patch carries the
+  # lock cargo resolves for the path dependencies; their git sources are not
+  # vendored, the others are vendored at the locked commits.
+  base = prepare "redox-base-source" baseUpstream
+    (builtins.listToAttrs (map (name: { inherit name; value = fetch pins.${name}; }) baseDependencies))
+    ./base.patch;
+  baseVendor = vendor {
+    name = "redox-base-vendor";
+    lockFiles = [ "${baseUpstream}/Cargo.lock" ];
+    pathSources = map (name: pins.${name}.url) baseDependencies;
+    patches."acpi-6.1.1" = ./acpi.patch;
   };
 
   # Userspace for the native initfs. Their git dependencies (liner, calc, nix,

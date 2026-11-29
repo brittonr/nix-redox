@@ -18,6 +18,11 @@ in
   redox-path = git "redox-path-src";
   kernel-fdt = git "kernel-fdt-src";
   base = git "base-src";
+  # base's path dependencies (base.patch), as base.nix uses them.
+  relibc = git "relibc-src";
+  redox-log = git "redox-log-src";
+  orbclient = git "orbclient-src";
+  redox-scheme = git "redox-scheme-src";
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
   # Not a flake input: the host fetches it in snix-upstream-source.nix.
