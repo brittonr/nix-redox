@@ -71,6 +71,8 @@ let
                           export CARGO_INCREMENTAL=0
                           export RAYON_NUM_THREADS=4
                           export RUST_BACKTRACE=1
+                          export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+                          export GIT_SSL_CAINFO=$SSL_CERT_FILE
                           # --source-mirror: pristine sources at 10.0.2.100 only.
                           if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
                             export REDOX_SOURCE_MIRROR=http://10.0.2.100
