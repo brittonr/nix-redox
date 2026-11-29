@@ -195,10 +195,9 @@ let
       '';
       vendorHash = "sha256-6h9onMvVr0nX3nB5UUERaPv/2tdkrMu7A0CKfgpWn2g=";
       binaryName = "ion";
+      # Shared with the guest build (native-sources/default.nix).
       preConfigure = ''
-        ${pkgs.python3}/bin/python3 ${./userspace/patches/ion/read-capability.py} .
-        ${pkgs.python3}/bin/python3 ${./userspace/patches/ion/signaled-child-status.py} .
-        echo "nix-build" > git_revision.txt
+        patch -p1 < ${./infrastructure/native-sources/ion.patch}
       '';
       gitSources = [
         {

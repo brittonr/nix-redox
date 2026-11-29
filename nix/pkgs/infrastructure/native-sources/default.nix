@@ -1,7 +1,7 @@
-# Guest-side preparation of the kernel, bootloader, initfs tools and Snix
-# source bundles from pinned upstream sources. Evaluated by Snix inside Redox;
-# the host supplies only `pins` (from flake.lock), the patches in this
-# directory and, for Snix, snix-redox's own source.
+# Guest-side preparation of the kernel, bootloader, initfs tools, ion, redoxfs
+# and Snix source bundles from pinned upstream sources. Evaluated by Snix
+# inside Redox; the host supplies only `pins` (from flake.lock), the patches
+# and lock files in this directory and, for Snix, snix-redox's own source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -37,8 +37,8 @@ let
     fetched = "${rustSource}/library/Cargo.lock";
   };
 
-  # Copy an upstream tree, replace its git dependencies with pinned checkouts
-  # at `subtrees`, and apply the bundle patch.
+  # Copy an upstream tree, replace the paths named in `subtrees` (pinned
+  # checkouts of git dependencies, a lock file), and apply the bundle patch.
   prepare = name: upstream: subtrees: patch: derivation {
     inherit name system;
     builder = "${tools.bash}/bin/bash";
@@ -49,9 +49,9 @@ let
       set -eu
       cp -r ${upstream} "$out"
       chmod -R u+w "$out"
-    '' + builtins.concatStringsSep "" (map (dir: ''
-      rm -rf "$out/${dir}"
-      cp -r ${subtrees.${dir}} "$out/${dir}"
+    '' + builtins.concatStringsSep "" (map (path: ''
+      rm -rf "$out/${path}"
+      cp -r ${subtrees.${path}} "$out/${path}"
     '') (builtins.attrNames subtrees)) + ''
       chmod -R u+w "$out"
       cd "$out"
@@ -63,6 +63,11 @@ let
   kernelUpstream = fetch pins.kernel;
   # The repository's committed lock for base/initfs/tools (initfs-tools.nix).
   initfsToolsLock = ./initfs-tools-Cargo.lock;
+  ionUpstream = fetch pins.ion;
+  # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
+  # replaces upstream's.
+  ionLock = ./ion-Cargo.lock;
+  redoxfsUpstream = fetch pins.redoxfs;
 
   snixUpstreamCheckout = fetch pins.snix;
   # snix-redox's own crate (Cargo.toml, Cargo.lock, src, vendor-patches),
@@ -184,6 +189,19 @@ in
   initfsToolsVendor = vendor {
     name = "redox-initfs-tools-vendor";
     lockFiles = [ initfsToolsLock ];
+  };
+
+  # Userspace for the native initfs. Their git dependencies (liner, calc, nix,
+  # small; redox-buffer-pool, redox-rings) are vendored at the locked commits.
+  ion = prepare "ion-source" ionUpstream { "Cargo.lock" = ionLock; } ./ion.patch;
+  ionVendor = vendor {
+    name = "ion-vendor";
+    lockFiles = [ ionLock ];
+  };
+  redoxfs = prepare "redoxfs-source" redoxfsUpstream { } ./redoxfs.patch;
+  redoxfsVendor = vendor {
+    name = "redoxfs-vendor";
+    lockFiles = [ "${redoxfsUpstream}/Cargo.lock" ];
   };
 
   inherit snixProtos snixProtosVendor snixUpstream;

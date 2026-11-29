@@ -116,11 +116,13 @@ let
   kernel = import /usr/src/native-kernel-rebuild/kernel/build.nix;
   bootloader = import /usr/src/native-kernel-rebuild/bootloader/build.nix;
   tools = import ./tools.nix;
+  # Built in the guest from pinned upstream sources, like the initfs tools.
+  userspace = import ./userspace.nix;
   pkgs = {
     base = ./packages/base;
     bootstrap = ./packages/bootstrap;
-    ion = ./packages/ion;
-    redoxfsTarget = ./packages/redoxfs;
+    inherit (userspace) ion;
+    redoxfsTarget = userspace.redoxfs;
     initfsTools = tools;
   } // lib.optionalAttrs (builtins.pathExists ./packages/netutils) { netutils = ./packages/netutils; }
     // lib.optionalAttrs (builtins.pathExists ./packages/userutils) { userutils = ./packages/userutils; };

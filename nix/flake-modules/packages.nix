@@ -1230,11 +1230,10 @@ let
     member = "ion-shell";
     extraCrateOverrides = {
       ion-shell = _: {
-        # build.rs reads git_revision.txt; without it, tries `git rev-parse`
+        # The patch shared with the guest build, including the
+        # git_revision.txt build.rs reads instead of running `git rev-parse`.
         postPatch = ''
-          ${pkgs.python3}/bin/python3 ${../pkgs/userspace/patches/ion/read-capability.py} .
-          ${pkgs.python3}/bin/python3 ${../pkgs/userspace/patches/ion/signaled-child-status.py} .
-          echo "nix-build" > git_revision.txt
+          patch -p1 < ${../pkgs/infrastructure/native-sources/ion.patch}
         '';
       };
       # decimal crate compiles C code (decQuad.c) via cc crate.

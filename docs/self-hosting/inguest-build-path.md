@@ -38,9 +38,9 @@ If EFI installation fails, restore the previous generation before rebooting.
 ## Decision
 
 Option 1: grow the native graph in `nix/pkgs/infrastructure/native-system-build.nix`.
-The native graph already builds the kernel, bootloader, initfs tools, initfs,
-`/etc` and the generation with the seed compiler, and it shares the init-script,
-PCI and initfs renderers with the host module system.
+The native graph already builds the kernel, bootloader, initfs tools, `ion`,
+`redoxfs`, initfs, `/etc` and the generation with the seed compiler, and it
+shares the init-script, PCI and initfs renderers with the host module system.
 
 - Option 2, a Redox package set in the flake, needs a Redox stdenv equivalent and
   a port of every package before it can produce a bootable image.
@@ -49,8 +49,9 @@ PCI and initfs renderers with the host module system.
 - The native graph is exercised by `native-rebuild-test`, `kernel-rebuild-test`
   and `self-hosting-test`; extending it keeps one tested path.
 
-The kernel, bootloader, initfs tools and Snix sources are prepared in the
-guest. The images carry only recipes, unified patches and `pins.json`, which
+The kernel, bootloader, initfs tools, `ion`, `redoxfs` and Snix sources are
+prepared in the guest. The images carry only recipes, unified patches, the
+repository's lock files and `pins.json`, which
 takes the Git revisions and NAR hashes from `flake.lock`
 (`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
 
@@ -64,15 +65,17 @@ takes the Git revisions and NAR hashes from `flake.lock`
   writes Snix's protobuf descriptor sets with it.
 
 The guest therefore needs network access and CA roots during a rebuild.
-Userspace package sources are still prepared when producing the seed. Moving
-those into Redox is the rest of #33.
+The native initfs uses the guest-built `ion` and `redoxfs`. The other userspace
+package sources are still prepared when producing the seed. Moving those into
+Redox is the rest of #33.
 
 ## Scope
 
 Built in the guest:
 
 - kernel and UEFI bootloader;
-- initfs tools, initfs archive, `/etc`, init scripts, PCI configuration;
+- initfs tools, `ion` and `redoxfs` for the initfs, initfs archive, `/etc`,
+  init scripts, PCI configuration;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;

@@ -340,7 +340,8 @@ RUST
   require guest-git-https bounded 300 git ls-remote "$upstream_git" HEAD
   local sources='import /usr/src/native-kernel-rebuild/sources/guest.nix' part
   # One bounded step per source so a stall names the fetch or patch it is in.
-  for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools; do
+  for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
+    ionVendor ion redoxfsVendor redoxfs; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
   # Evaluate each graph piece, then the whole system, before the long build.

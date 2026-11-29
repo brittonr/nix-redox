@@ -18,6 +18,8 @@ in
   redox-path = git "redox-path-src";
   kernel-fdt = git "kernel-fdt-src";
   base = git "base-src";
+  ion = git "ion-src";
+  redoxfs = git "redoxfs-src";
   # Not a flake input: the host fetches it in snix-upstream-source.nix.
   snix = import ./snix-pin.nix;
   # The `rust-src` component of the pinned nightly. Update the hash with

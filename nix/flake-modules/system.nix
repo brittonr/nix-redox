@@ -480,8 +480,7 @@ let
       nixpkgsLib = inputs.nixpkgs.outPath + "/lib";
       bootstrap = modularPkgs.infrastructure.bootstrap;
       base = self'.packages.basePerCrate;
-      ion = self'.packages.ion;
-      inherit (modularPkgs.userspace) redoxfsTarget netutils;
+      inherit (modularPkgs.userspace) netutils;
       userutils = self'.packages.userutils;
     }
   );
@@ -662,6 +661,9 @@ let
         "sources/initfs-tools.patch",
         "sources/initfs-tools-workspace.toml",
         "sources/initfs-tools-Cargo.lock",
+        "sources/ion.patch",
+        "sources/ion-Cargo.lock",
+        "sources/redoxfs.patch",
         "sources/pins.json",
     ):
         expect(rel)
@@ -670,6 +672,11 @@ let
         checked.append(rel)
         if (bundle / rel).exists():
             missing.append(f"{rel} (host-prepared tree present)")
+    pins = json.loads((bundle / "sources/pins.json").read_text()) if (bundle / "sources/pins.json").is_file() else {}
+    for pin in ("bootloader", "kernel", "base", "ion", "redoxfs"):
+        checked.append(f"sources/pins.json:{pin}")
+        if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
+            missing.append(f"sources/pins.json:{pin} (no pinned revision)")
 
     required_manifest_paths = {
         "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],
