@@ -6,9 +6,26 @@ let
   vendor = import ./cargo-vendor.nix { inherit system; inherit (tools) bash snix; };
   fetch = pin: builtins.fetchGit { inherit (pin) url rev narHash; };
 
-  rustComponent = builtins.fetchTarball { inherit (pins.rust-src) url sha256; };
+  # Fetched while building, not while evaluating: Snix downloads, unpacks and
+  # checks the NAR hash itself. The hash equals `fetchTarball`'s.
+  rustComponent = derivation {
+    name = "rust-src-nightly";
+    system = "builtin";
+    builder = "builtin:fetchurl";
+    inherit (pins.rust-src) url;
+    unpack = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = pins.rust-src.sha256;
+  };
   # Sysroot for `-Z build-std`: the toolchain's pristine `rust-src` component.
   rustSource = "${rustComponent}/rust-src/lib/rustlib/src/rust";
+  # Evaluation reads this unmodified copy of rust-src's lock; vendoring checks
+  # it against the fetched component.
+  rustLock = {
+    staged = ./rust-src-Cargo.lock;
+    fetched = "${rustSource}/library/Cargo.lock";
+  };
 
   # Copy an upstream tree, replace its git dependencies with pinned checkouts
   # at `subtrees`, and apply the bundle patch.
@@ -51,10 +68,12 @@ in
   # files list every registry crate the component and build-std need.
   bootloaderVendor = vendor {
     name = "redox-bootloader-vendor";
-    lockFiles = [ "${bootloaderUpstream}/Cargo.lock" "${rustSource}/library/Cargo.lock" ];
+    lockFiles = [ "${bootloaderUpstream}/Cargo.lock" ];
+    stagedLocks = [ rustLock ];
   };
   kernelVendor = vendor {
     name = "redox-kernel-vendor";
-    lockFiles = [ "${kernelUpstream}/Cargo.lock" "${rustSource}/library/Cargo.lock" ];
+    lockFiles = [ "${kernelUpstream}/Cargo.lock" ];
+    stagedLocks = [ rustLock ];
   };
 }

@@ -629,6 +629,7 @@ let
         "sources/cargo-vendor.nix",
         "sources/kernel.patch",
         "sources/bootloader.patch",
+        "sources/rust-src-Cargo.lock",
         "sources/pins.json",
     ):
         expect(rel)

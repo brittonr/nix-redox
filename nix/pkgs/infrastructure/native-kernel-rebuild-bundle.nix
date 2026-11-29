@@ -9,7 +9,8 @@
 #     kernel/      build.nix, build-redox-kernel.sh
 #     bootloader/  build.nix, build-redox-bootloader.sh
 #     sources/
-#       default.nix, cargo-vendor.nix, kernel.patch, bootloader.patch
+#       default.nix, cargo-vendor.nix, kernel.patch, bootloader.patch,
+#       rust-src-Cargo.lock (unmodified; checked against the fetched rust-src)
 #       pins.json  — upstream revisions and hashes from flake.lock
 #
 # The guest fetches the pinned sources, rust-src and crates itself, applies the
@@ -39,6 +40,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./native-sources/cargo-vendor.nix} $out/sources/cargo-vendor.nix
   cp ${./native-sources/kernel.patch} $out/sources/kernel.patch
   cp ${./native-sources/bootloader.patch} $out/sources/bootloader.patch
+  cp ${./native-sources/rust-src-Cargo.lock} $out/sources/rust-src-Cargo.lock
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
   cp ${./run-native-kernel-rebuild-test.sh} $out/run-native-kernel-rebuild-test.sh
