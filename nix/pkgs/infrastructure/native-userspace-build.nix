@@ -1,7 +1,7 @@
-# Evaluated by Snix inside Redox: base, ion and redoxfs for the native system.
-# Their sources, locks and vendor directories are prepared in the guest from
-# pinned upstream sources (native-kernel-rebuild's sources/), like the initfs
-# tools.
+# Evaluated by Snix inside Redox: base, bootstrap, ion, redoxfs, netutils and
+# userutils for the native system. Their sources, locks and vendor directories
+# are prepared in the guest from pinned upstream sources
+# (native-kernel-rebuild's sources/), like the initfs tools.
 let
   tools = import ./stage0-tools.nix;
   sources = import /usr/src/native-kernel-rebuild/sources/guest.nix;
@@ -56,6 +56,45 @@ in
     mkdir -p "$out/usr/lib/xhcid.d"
     cp drivers/usb/xhcid/drivers.toml "$out/usr/lib/xhcid.d/"
   '';
+  # The initfs loader, as nix/pkgs/infrastructure/bootstrap.nix builds it:
+  # core and alloc from the pinned rust-src (-Z build-std), crt-static, and
+  # ld.lld with build.rs's linker script; the crate's release profile is
+  # panic=abort with fat LTO. -Z build-std reads rust-src under the sysroot
+  # rustc reports, so rustc runs with a writable copy of the seed's rustlib.
+  bootstrap = cargoBuild "redox-bootstrap-native" sources.bootstrap sources.bootstrapVendor ''
+    sysroot="$TMPDIR/sysroot"
+    mkdir -p "$sysroot/lib/rustlib/src"
+    cp -r ${tools.rustc}/lib/rustlib/. "$sysroot/lib/rustlib/"
+    rm -rf "$sysroot/lib/rustlib/src/rust"
+    cp -r ${sources.rustSource} "$sysroot/lib/rustlib/src/rust"
+    # A copy of bash keeps its executable mode on Redox.
+    cp ${tools.bash}/bin/bash "$TMPDIR/rustc"
+    printf '%s\n' '#!${tools.bash}/bin/bash' "exec ${tools.rustc}/bin/rustc --sysroot $sysroot \"\$@\"" > "$TMPDIR/rustc"
+    export RUSTC="$TMPDIR/rustc"
+    # Target flags only, so build scripts still link through the sysroot's cc.
+    # lld-wrapper runs ld.lld with the stack it needs on Redox; the ld flavor
+    # gets the arguments bootstrap.nix's `linker = "ld.lld"` gets.
+    export PI_LLD_REAL=${tools.llvm}/bin/ld.lld
+    export CARGO_TARGET_X86_64_UNKNOWN_REDOX_RUSTFLAGS="-C target-feature=+crt-static -C linker=${tools.lldWrapper}/bin/lld-wrapper -C linker-flavor=ld"
+    cd bootstrap
+    cargo -Z build-std=core,alloc,compiler_builtins -Z build-std-features=compiler-builtins-mem \
+      build --offline --frozen --target x86_64-unknown-redox --release
+    cp "${release}/bootstrap" "$out/bin/"
+  '';
   ion = cargoBuild "ion-native" sources.ion sources.ionVendor (binary "ion");
   redoxfs = cargoBuild "redoxfs-native" sources.redoxfs sources.redoxfsVendor (binary "redoxfs");
+  # The binaries nix/pkgs/default.nix installs (dhcpd now comes from base).
+  netutils = cargoBuild "netutils-native" sources.netutils sources.netutilsVendor ''
+    cargo build --offline --frozen --target x86_64-unknown-redox --release
+    for bin in dns nc ping ifconfig; do
+      cp "${release}/$bin" "$out/bin/"
+    done
+  '';
+  # userutilsPerCrate's binaries.
+  userutils = cargoBuild "userutils-native" sources.userutils sources.userutilsVendor ''
+    cargo build --offline --frozen --target x86_64-unknown-redox --release
+    for bin in groupadd groupdel groupmod id login passwd su sudo useradd userdel usermod; do
+      cp "${release}/$bin" "$out/bin/"
+    done
+  '';
 }

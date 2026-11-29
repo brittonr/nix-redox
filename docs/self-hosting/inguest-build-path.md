@@ -39,8 +39,8 @@ If EFI installation fails, restore the previous generation before rebooting.
 
 Option 1: grow the native graph in `nix/pkgs/infrastructure/native-system-build.nix`.
 The native graph already builds the kernel, bootloader, initfs tools, `base`
-(every driver and daemon), `ion`, `redoxfs`, initfs, `/etc` and the generation
-with the seed compiler, and it
+(every driver and daemon), `bootstrap`, `ion`, `redoxfs`, `netutils`,
+`userutils`, initfs, `/etc` and the generation with the seed compiler, and it
 shares the init-script, PCI and initfs renderers with the host module system.
 
 - Option 2, a Redox package set in the flake, needs a Redox stdenv equivalent and
@@ -50,7 +50,8 @@ shares the init-script, PCI and initfs renderers with the host module system.
 - The native graph is exercised by `native-rebuild-test`, `kernel-rebuild-test`
   and `self-hosting-test`; extending it keeps one tested path.
 
-The kernel, bootloader, initfs tools, `base`, `ion`, `redoxfs` and Snix sources are
+The kernel, bootloader, initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`,
+`netutils`, `userutils` and Snix sources are
 prepared in the guest. The images carry only recipes, unified patches, the
 repository's lock files and `pins.json`, which
 takes the Git revisions and NAR hashes from `flake.lock`
@@ -66,16 +67,20 @@ takes the Git revisions and NAR hashes from `flake.lock`
   writes Snix's protobuf descriptor sets with it.
 
 The guest therefore needs network access and CA roots during a rebuild.
-The native initfs uses the guest-built `base`, `ion` and `redoxfs`. The other userspace
-package sources are still prepared when producing the seed. Moving those into
-Redox is the rest of #33.
+The native initfs uses only guest-built packages: `base`, `bootstrap` (with
+`-Z build-std` from that `rust-src`), `ion`, `redoxfs`, `netutils` and
+`userutils`; the system source bundle carries no host-built packages. The
+generation's package profile still lists the seed's own packages, whose
+sources are prepared when producing the seed. Moving those into Redox is the
+rest of #33.
 
 ## Scope
 
 Built in the guest:
 
 - kernel and UEFI bootloader;
-- initfs tools, `base`, `ion` and `redoxfs` for the initfs, initfs archive, `/etc`,
+- initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`, `netutils` and
+  `userutils` for the initfs, initfs archive, `/etc`,
   init scripts, PCI configuration;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by

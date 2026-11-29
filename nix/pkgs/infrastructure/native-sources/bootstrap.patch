@@ -1,0 +1,89 @@
+The initfs loader (nix/pkgs/infrastructure/bootstrap.nix), applied to base's
+bootstrap/ and initfs/ directories. The host applies it to pristine base-src,
+the guest to the tree base.patch prepares; base.patch already carries the
+in-tree redox-rt and procmgr's ptrace forwarding. Both builds then use
+bootstrap-Cargo.lock as bootstrap/Cargo.lock.
+
+bootstrap/src/exec.rs: before exec'ing init, read the optional
+/scheme/initfs/etc/init.env and pass each KEY=VALUE line (INIT_LOG_LEVEL,
+INIT_SKIP) in init's environment.
+initfs: bootstrap is built without base's workspace root, so the inherited
+dependencies become explicit versions and the workspace lints are dropped.
+
+diff -ruN a/bootstrap/src/exec.rs b/bootstrap/src/exec.rs
+--- a/bootstrap/src/exec.rs
++++ b/bootstrap/src/exec.rs
+@@ -69,6 +69,8 @@
+     let this_thr_fd = unsafe { redox_rt::initialize_freestanding(this_thr_fd) };
+ 
+     let mut env_bytes = [0_u8; 4096];
++    // Buffer for optional init.env file (init debug/skip config)
++    let mut init_env_buf = [0u8; 512];
+     let mut envs = {
+         let fd = FdGuard::new(
+             redox_rt::sys::openat(
+@@ -207,6 +209,30 @@
+     let (init_proc_fd, init_thr_fd) = unsafe { make_init(proc_fd.take()) };
+     // from this point, this_thr_fd is no longer valid
+ 
++    // Read optional init env file for INIT_LOG_LEVEL, INIT_SKIP etc.
++    let init_env_len = match redox_rt::sys::openat(
++        initns_fd.as_raw_fd(),
++        "/scheme/initfs/etc/init.env",
++        O_RDONLY | O_CLOEXEC,
++        0,
++    ) {
++        Ok(raw_fd) => {
++            let fd = FdGuard::new(raw_fd);
++            match fd.read(&mut init_env_buf) {
++                Ok(n) => n,
++                Err(_) => 0,
++            }
++        }
++        Err(_) => 0,
++    };
++    if init_env_len > 0 {
++        for line in init_env_buf[..init_env_len].split(|&c| c == b'\n') {
++            if !line.is_empty() {
++                envs.push(line);
++            }
++        }
++    }
++
+     const CWD: &[u8] = b"/scheme/initfs";
+ 
+     let initfs_root_fd = initns_fd
+diff -ruN a/initfs/Cargo.toml b/initfs/Cargo.toml
+--- a/initfs/Cargo.toml
++++ b/initfs/Cargo.toml
+@@ -9,7 +9,5 @@
+ # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+ 
+ [dependencies]
+-plain.workspace = true
++plain = "0.2"
+ 
+-[lints]
+-workspace = true
+diff -ruN a/initfs/tools/Cargo.toml b/initfs/tools/Cargo.toml
+--- a/initfs/tools/Cargo.toml
++++ b/initfs/tools/Cargo.toml
+@@ -17,15 +17,13 @@
+ path = "src/bin/dump.rs"
+ 
+ [dependencies]
+-anyhow.workspace = true
++anyhow = "1"
+ clap = {workspace = true, features = ["cargo"]}
+ env_logger = "0.8"
+-log.workspace = true
++log = "0.4"
+ pathdiff = "0.2.1"
+-plain.workspace = true
++plain = "0.2"
+ twox-hash = "1.6"
+ 
+ redox-initfs = {path = ".."}
+ 
+-[lints]
+-workspace = true

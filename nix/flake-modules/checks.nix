@@ -233,6 +233,31 @@ let
             touch $out
           '';
 
+      # The host builds bootstrap from pristine base-src with its own redox-rt
+      # path and procmgr script (nix/pkgs/infrastructure/bootstrap.nix); the
+      # guest takes bootstrap/ and initfs/ from the tree base.patch prepares.
+      # Both then apply bootstrap.patch and use bootstrap-Cargo.lock; only the
+      # redox-rt path may differ.
+      bootstrap-source-agreement =
+        let
+          inherit (self) inputs;
+          patches = ../pkgs/infrastructure/native-sources;
+        in
+        pkgs.runCommand "check-bootstrap-source-agreement" { nativeBuildInputs = [ pkgs.git ]; } ''
+          cp -r ${inputs.base-src} base
+          chmod -R u+w base
+          (cd base && git apply -p1 ${patches + "/base.patch"})
+          mkdir guest
+          cp -r base/bootstrap base/initfs guest/
+          cp ${../pkgs/infrastructure/bootstrap-Cargo.lock} guest/bootstrap/Cargo.lock
+          (cd guest && git apply -p1 ${patches + "/bootstrap.patch"})
+          cp -r ${packages.bootstrap.src} host
+          chmod -R u+w host
+          sed -i 's|"${inputs.relibc-src}/redox-rt"|"../relibc/redox-rt"|' host/bootstrap/Cargo.toml
+          diff -r host guest
+          touch $out
+        '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

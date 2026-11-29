@@ -25,6 +25,8 @@ in
   redox-scheme = git "redox-scheme-src";
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
+  netutils = git "netutils-src";
+  userutils = git "userutils-src";
   # Not a flake input: the host fetches it in snix-upstream-source.nix.
   snix = import ./snix-pin.nix;
   # The `rust-src` component of the pinned nightly. Update the hash with

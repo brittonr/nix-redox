@@ -1,8 +1,8 @@
-# Guest-side preparation of the kernel, bootloader, initfs tools, base, ion,
-# redoxfs and Snix source bundles from pinned upstream sources. Evaluated by
-# Snix inside Redox; the host supplies only `pins` (from flake.lock), the
-# patches and lock files in this directory and, for Snix, snix-redox's own
-# source.
+# Guest-side preparation of the kernel, bootloader, initfs tools, base,
+# bootstrap, ion, redoxfs, netutils, userutils and Snix source bundles from
+# pinned upstream sources. Evaluated by Snix inside Redox; the host supplies
+# only `pins` (from flake.lock), the patches and lock files in this directory
+# and, for Snix, snix-redox's own source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -66,13 +66,23 @@ let
   # base.nix resolves these git dependencies to flake inputs; base.patch makes
   # them path dependencies on the same pinned checkouts at the tree root.
   baseDependencies = [ "relibc" "redox-log" "orbclient" "redox-scheme" ];
+  # Every driver and daemon (nix/pkgs/system/base.nix). The patch carries the
+  # lock cargo resolves for the path dependencies.
+  base = prepare "redox-base-source" baseUpstream
+    (builtins.listToAttrs (map (name: { inherit name; value = fetch pins.${name}; }) baseDependencies))
+    ./base.patch;
   # The repository's committed lock for base/initfs/tools (initfs-tools.nix).
   initfsToolsLock = ./initfs-tools-Cargo.lock;
+  # The repository's lock for bootstrap (nix/pkgs/infrastructure/bootstrap.nix),
+  # which replaces upstream's.
+  bootstrapLock = ./bootstrap-Cargo.lock;
   ionUpstream = fetch pins.ion;
   # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
   # replaces upstream's.
   ionLock = ./ion-Cargo.lock;
   redoxfsUpstream = fetch pins.redoxfs;
+  netutilsUpstream = fetch pins.netutils;
+  userutilsUpstream = fetch pins.userutils;
 
   snixUpstreamCheckout = fetch pins.snix;
   # snix-redox's own crate (Cargo.toml, Cargo.lock, src, vendor-patches),
@@ -196,12 +206,9 @@ in
     lockFiles = [ initfsToolsLock ];
   };
 
-  # Every driver and daemon (nix/pkgs/system/base.nix). The patch carries the
-  # lock cargo resolves for the path dependencies; their git sources are not
-  # vendored, the others are vendored at the locked commits.
-  base = prepare "redox-base-source" baseUpstream
-    (builtins.listToAttrs (map (name: { inherit name; value = fetch pins.${name}; }) baseDependencies))
-    ./base.patch;
+  # base's git sources other than its path dependencies are vendored at the
+  # locked commits.
+  inherit base;
   baseVendor = vendor {
     name = "redox-base-vendor";
     lockFiles = [ "${baseUpstream}/Cargo.lock" ];
@@ -209,8 +216,37 @@ in
     patches."acpi-6.1.1" = ./acpi.patch;
   };
 
+  # The initfs loader (nix/pkgs/infrastructure/bootstrap.nix): base's bootstrap
+  # and initfs crates from the prepared tree, beside the relibc checkout its
+  # redox-rt path names, with bootstrap.patch and the repository's lock. The
+  # vendor holds build-std's crates as well; the kernel's syscall crate is
+  # vendored at the locked commit.
+  bootstrap = derivation {
+    name = "redox-bootstrap-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      mkdir -p "$out"
+      for dir in bootstrap initfs relibc; do
+        cp -r ${base}/$dir "$out/$dir"
+      done
+      chmod -R u+w "$out"
+      cp ${bootstrapLock} "$out/bootstrap/Cargo.lock"
+      cd "$out"
+      git apply -p1 ${./bootstrap.patch}
+    '' ];
+  };
+  bootstrapVendor = vendor {
+    name = "redox-bootstrap-vendor";
+    lockFiles = [ bootstrapLock ];
+    stagedLocks = [ rustLock ];
+  };
+
   # Userspace for the native initfs. Their git dependencies (liner, calc, nix,
-  # small; redox-buffer-pool, redox-rings) are vendored at the locked commits.
+  # small; redox-buffer-pool, redox-rings; libextra, the kernel's syscall
+  # crate) are vendored at the locked commits.
   ion = prepare "ion-source" ionUpstream { "Cargo.lock" = ionLock; } ./ion.patch;
   ionVendor = vendor {
     name = "ion-vendor";
@@ -220,6 +256,19 @@ in
   redoxfsVendor = vendor {
     name = "redoxfs-vendor";
     lockFiles = [ "${redoxfsUpstream}/Cargo.lock" ];
+  };
+
+  # nc gains -e/--exec (nix/pkgs/default.nix applies the same patch).
+  netutils = prepare "netutils-source" netutilsUpstream { } ./netutils.patch;
+  netutilsVendor = vendor {
+    name = "netutils-vendor";
+    lockFiles = [ "${netutilsUpstream}/Cargo.lock" ];
+  };
+  # Built unmodified, as userutilsPerCrate builds it.
+  userutils = userutilsUpstream;
+  userutilsVendor = vendor {
+    name = "userutils-vendor";
+    lockFiles = [ "${userutilsUpstream}/Cargo.lock" ];
   };
 
   inherit snixProtos snixProtosVendor snixUpstream;

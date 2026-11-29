@@ -49,7 +49,8 @@ let
       tree = builtins.fetchGit { url = upstream (builtins.elemAt m 0); rev = builtins.elemAt m 4; };
     };
 
-  # Like `cargo vendor`: the crate is the checkout root or a workspace member.
+  # Like `cargo vendor`: the crate is the checkout root, a workspace member or,
+  # failing those, another package in the checkout.
   manifestAt = dir: builtins.fromTOML (builtins.readFile "${dir}/Cargo.toml");
   gitCrateDir = p:
     let
@@ -60,9 +61,21 @@ let
         if builtins.match ".*/\\*" member == null then [ member ]
         else map (entry: "${parent}/${entry}") (builtins.attrNames (builtins.readDir "${tree}/${parent}"));
       candidates = [ tree ] ++ map (member: "${tree}/${member}") (builtins.concatMap expand members);
-      named = builtins.filter
-        (dir: builtins.pathExists "${dir}/Cargo.toml" && ((manifestAt dir).package.name or null) == p.name)
-        candidates;
+      # Cargo finds a git dependency anywhere in the checkout (the kernel's
+      # implicit workspace lists no members for syscall/), skipping hidden and
+      # target directories.
+      nested = dir:
+        let entries = builtins.readDir dir; in
+        builtins.concatMap (entry:
+          (if builtins.pathExists "${dir}/${entry}/Cargo.toml" then [ "${dir}/${entry}" ] else [ ])
+          ++ nested "${dir}/${entry}")
+          (builtins.filter
+            (entry: entries.${entry} == "directory" && builtins.substring 0 1 entry != "." && entry != "target")
+            (builtins.attrNames entries));
+      matching = builtins.filter
+        (dir: builtins.pathExists "${dir}/Cargo.toml" && ((manifestAt dir).package.name or null) == p.name);
+      inWorkspace = matching candidates;
+      named = if inWorkspace != [ ] then inWorkspace else matching (nested tree);
       dir = builtins.head named;
     in
     if named == [ ] then throw "cargo-vendor: no crate ${p.name} in ${p.source}"

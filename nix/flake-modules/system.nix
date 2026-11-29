@@ -478,9 +478,6 @@ let
     // {
       inherit nativeKernelRebuildBundle;
       nixpkgsLib = inputs.nixpkgs.outPath + "/lib";
-      bootstrap = modularPkgs.infrastructure.bootstrap;
-      inherit (modularPkgs.userspace) netutils;
-      userutils = self'.packages.userutils;
     }
   );
 
@@ -662,9 +659,12 @@ let
         "sources/initfs-tools-Cargo.lock",
         "sources/base.patch",
         "sources/acpi.patch",
+        "sources/bootstrap.patch",
+        "sources/bootstrap-Cargo.lock",
         "sources/ion.patch",
         "sources/ion-Cargo.lock",
         "sources/redoxfs.patch",
+        "sources/netutils.patch",
         "sources/pins.json",
     ):
         expect(rel)
@@ -674,7 +674,7 @@ let
         if (bundle / rel).exists():
             missing.append(f"{rel} (host-prepared tree present)")
     pins = json.loads((bundle / "sources/pins.json").read_text()) if (bundle / "sources/pins.json").is_file() else {}
-    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "ion", "redoxfs"):
+    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "ion", "redoxfs", "netutils", "userutils"):
         checked.append(f"sources/pins.json:{pin}")
         if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
             missing.append(f"sources/pins.json:{pin} (no pinned revision)")

@@ -1,16 +1,12 @@
 # Host staging only: every derivation evaluated by build.nix runs on Redox.
 {
   pkgs,
-  lib,
   nativeKernelRebuildBundle,
   nixpkgsLib,
   seedConfig,
   seedInputs,
   seedEtc,
   seedPackages,
-  bootstrap,
-  netutils ? null,
-  userutils ? null,
 }:
 let
   stage0Tools = import ./stage0-tools.nix { inherit seedPackages; };
@@ -18,18 +14,15 @@ let
     cfg = seedConfig;
     inputs = seedInputs;
     packages = seedPackages;
-    # These identities remain part of every native derivation, even when the
-    # bootstrap packages are provided through the initial system profile.
+    # These identities remain part of every native derivation.
     bootstrapInputs = map toString (
-      [ nativeKernelRebuildBundle seedEtc bootstrap ]
+      [ nativeKernelRebuildBundle seedEtc ]
       ++ map (p: p.storePath) seedPackages
-      ++ lib.optional (netutils != null) netutils
-      ++ lib.optional (userutils != null) userutils
     );
   });
 in
 pkgs.runCommand "native-system-source-bundle" { } ''
-  mkdir -p $out/renderers $out/packages $out/lib
+  mkdir -p $out/renderers $out/lib
   cp ${./native-system-build.nix} $out/build.nix
   cp ${./native-initfs-tools-build.nix} $out/tools.nix
   cp ${./native-userspace-build.nix} $out/userspace.nix
@@ -40,7 +33,4 @@ pkgs.runCommand "native-system-source-bundle" { } ''
   cp ${../../redox-system/modules/build/pcid.nix} $out/renderers/pcid.nix
   cp ${../../redox-system/modules/build/initfs.nix} $out/renderers/initfs.nix
   cp -r ${seedEtc} $out/seed-etc
-  cp -r ${bootstrap} $out/packages/bootstrap
-  ${lib.optionalString (netutils != null) "cp -r ${netutils} $out/packages/netutils"}
-  ${lib.optionalString (userutils != null) "cp -r ${userutils} $out/packages/userutils"}
 ''
