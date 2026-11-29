@@ -833,6 +833,7 @@ let
     defaultTimeout = 21600;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   selfHostingTest = wrapFunctionalTest {
     base = selfHostingTestRaw;
@@ -853,6 +854,7 @@ let
     defaultTimeout = 25200;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   snixSecondBuildTest = wrapFunctionalTest {
     base = snixSecondBuildTestRaw;
@@ -878,6 +880,7 @@ let
     defaultTimeout = 9000;
     # The guest fetches the pinned Snix checkout and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   snixCompileTest = wrapFunctionalTest {
     base = snixCompileTestRaw;
@@ -905,6 +908,7 @@ let
     # vendor directory over SLiRP for the proc-macro fixture.
     defaultTimeout = 2400;
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   snixSandboxTest = wrapFunctionalTest {
     base = snixSandboxTestRaw;
@@ -949,6 +953,7 @@ let
     defaultTimeout = 3600;
     # The guest fetches pinned bootloader sources and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   kernelRebuildTest = wrapFunctionalTest {
     base = kernelRebuildTestRaw;
@@ -981,6 +986,7 @@ let
     defaultTimeout = 43200;
     # The seed fetches pinned bootloader sources and crates over SLiRP.
     qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC; --ch still works for --resume-disk.
     nativeBootProof = {
       seedIdentities = {
         kernel = toString nativeBootProofArtifacts.kernel;
