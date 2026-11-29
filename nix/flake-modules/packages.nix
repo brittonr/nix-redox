@@ -1233,6 +1233,7 @@ let
         # build.rs reads git_revision.txt; without it, tries `git rev-parse`
         postPatch = ''
           ${pkgs.python3}/bin/python3 ${../pkgs/userspace/patches/ion/read-capability.py} .
+          ${pkgs.python3}/bin/python3 ${../pkgs/userspace/patches/ion/signaled-child-status.py} .
           echo "nix-build" > git_revision.txt
         '';
       };

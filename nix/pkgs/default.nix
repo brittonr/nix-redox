@@ -197,6 +197,7 @@ let
       binaryName = "ion";
       preConfigure = ''
         ${pkgs.python3}/bin/python3 ${./userspace/patches/ion/read-capability.py} .
+        ${pkgs.python3}/bin/python3 ${./userspace/patches/ion/signaled-child-status.py} .
         echo "nix-build" > git_revision.txt
       '';
       gitSources = [
