@@ -74,6 +74,9 @@ let
       ./patches/relibc/patch-relibc-ld-so-self-got.patch
       # Embedded DSO constructors must not reset an existing worker's stack.
       ./patches/relibc/patch-relibc-pthread-init-once.patch
+      # strrchr/wcsrchr(s, 0) must return the terminator, not NULL (GNU patch's
+      # safe.c computes strrchr(path, 0) - 1 and segfaulted on NULL).
+      ./patches/relibc/patch-relibc-strrchr-nul.patch
     ];
 
     postUnpack = ''
