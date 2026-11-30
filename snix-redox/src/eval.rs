@@ -23,7 +23,7 @@ use snix_glue::snix_store_io::SnixStoreIO;
 use snix_store::pathinfoservice::PathInfoService;
 use snix_store::utils::{construct_services, ServiceUrlsMemory};
 
-use crate::pathinfo::{PathInfo, PathInfoDb};
+use crate::pathinfo::{PathInfo, PathInfoDb, SNIX_VAR_DIR};
 
 /// Load CLI input while retaining the file location for relative Nix paths.
 pub(crate) fn read_source(
@@ -381,6 +381,117 @@ async fn write_source_node(
     Ok(())
 }
 
+/// Identity of a fetchGit of an immutable commit, keyed like Nix's fetchGit
+/// cache: the logical URL (before any mirror rewrite), commit, submodules, LFS.
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct GitCommitKey {
+    url: String,
+    rev: String,
+    submodules: bool,
+    lfs: bool,
+}
+
+/// Persisted result of a published fetch for one [`GitCommitKey`].
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GitCommitCacheEntry {
+    #[serde(flatten)]
+    key: GitCommitKey,
+    /// NAR hash of the fetched tree, in the PathInfoDb `sha256:{hex}` format.
+    nar_hash: String,
+}
+
+impl GitCommitKey {
+    /// Cache record beside the PathInfoDb, under the same Snix state directory.
+    fn file(&self, db: &PathInfoDb) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        let key = serde_json::to_vec(self).expect("serializing fetchGit cache key");
+        db.dir()
+            .parent()
+            .unwrap_or(Path::new(SNIX_VAR_DIR))
+            .join("fetchgit")
+            .join(format!("{:x}.json", Sha256::digest(key)))
+    }
+
+    /// Return the cached store path only when it is present, registered, and
+    /// its recomputed NAR hash still matches the registration.
+    fn lookup(
+        &self,
+        name: &str,
+        db: &PathInfoDb,
+        store_root: &Path,
+    ) -> Result<Option<nix_compat::store_path::StorePath<String>>, Box<dyn std::error::Error>> {
+        use nix_compat::nixhash::{CAHash, HashAlgo, NixHash};
+        use nix_compat::store_path::build_ca_path;
+
+        let content = match fs::read(self.file(db)) {
+            Ok(content) => content,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        // An unreadable or foreign record is only a miss; refetching repairs it.
+        let Ok(cached) = serde_json::from_slice::<GitCommitCacheEntry>(&content) else {
+            return Ok(None);
+        };
+        if cached.key != *self {
+            return Ok(None);
+        }
+        let Ok(hash) = NixHash::from_str(&cached.nar_hash, Some(HashAlgo::Sha256)) else {
+            return Ok(None);
+        };
+        let path = build_ca_path(name, &CAHash::Nar(hash), std::iter::empty::<&str>(), false)?;
+        let destination = store_root.join(path.to_string());
+        match fs::symlink_metadata(&destination) {
+            Ok(_) => (),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+        }
+        let Some(info) = db.get(&path.to_absolute_path())? else {
+            return Ok(None);
+        };
+        if info.nar_hash != cached.nar_hash {
+            return Ok(None);
+        }
+        let (hash, size) = crate::local_build::nar_hash_path(&destination)?;
+        Ok((hash == info.nar_hash && size == info.nar_size).then_some(path))
+    }
+
+    /// Record a published fetch atomically so readers never see a partial entry.
+    fn store(self, nar_hash: String, db: &PathInfoDb) -> io::Result<()> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+        let file = self.file(db);
+        fs::create_dir_all(file.parent().expect("cache file has a parent"))?;
+        let entry = GitCommitCacheEntry {
+            key: self,
+            nar_hash,
+        };
+        let json = serde_json::to_vec_pretty(&entry).map_err(io::Error::other)?;
+        let (temp, mut writer) = loop {
+            let id = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let temp = file.with_extension(format!("tmp-{}-{id}", std::process::id()));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+            {
+                Ok(writer) => break (temp, writer),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        };
+        let result = writer.write_all(&json);
+        drop(writer);
+        if let Err(error) = result.and_then(|()| fs::rename(&temp, &file)) {
+            let _ = fs::remove_file(&temp);
+            return Err(error);
+        }
+        Ok(())
+    }
+}
+
 /// Fetch Git into a private staging directory, then publish its real NAR-based
 /// address. A custom store root keeps the filesystem contract testable without
 /// touching the host's global store; the logical address remains /nix/store.
@@ -435,6 +546,19 @@ fn fetch_git_source(
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => (),
             Err(error) => return Err(error.into()),
+        }
+    }
+    // A full commit ID permits an offline hit once a previous fetch published
+    // and registered its tree; any missing or mismatched evidence refetches.
+    let commit_key = crate::fetchers::is_commit_id(revision).then(|| GitCommitKey {
+        url: url.to_owned(),
+        rev: revision.to_ascii_lowercase(),
+        submodules,
+        lfs,
+    });
+    if let (None, Some(key)) = (&expected, &commit_key) {
+        if let Some(path) = key.lookup(name, db, store_root)? {
+            return Ok(path);
         }
     }
 
@@ -510,6 +634,9 @@ fn fetch_git_source(
             Vec::new(),
             Vec::new(),
         )?;
+        if let Some(key) = commit_key {
+            key.store(hash, db)?;
+        }
         Ok(path)
     })();
     let cleanup = fs::remove_dir_all(staging);
@@ -791,6 +918,47 @@ mod tests {
         .is_err());
         assert_eq!(fs::read_dir(&store).unwrap().count(), 0);
         assert!(db.all_paths_set().unwrap().is_empty());
+    }
+
+    #[test]
+    fn git_commit_fetch_is_cached_offline_only_while_store_path_is_trusted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, pinned) = git_fixture(tmp.path());
+        let store = tmp.path().join("store");
+        let db = PathInfoDb::open_at(tmp.path().join("pathinfo")).unwrap();
+        let url = format!("file://{}", repo.display());
+        let fetch = |revision: &str, submodules: bool| {
+            fetch_git_source(
+                &url, revision, "fixture", None, submodules, false, &db, &store,
+            )
+        };
+        let path = fetch(&pinned, false).unwrap();
+        let cache_dir = tmp.path().join("fetchgit");
+        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 1);
+
+        // Same logical url + commit: no clone, so the source may be gone.
+        let moved = tmp.path().join("repo-moved");
+        fs::rename(&repo, &moved).unwrap();
+        assert_eq!(fetch(&pinned, false).unwrap(), path);
+        assert_eq!(fetch(&pinned.to_ascii_uppercase(), false).unwrap(), path);
+        // Moving refs and other fetch flags are distinct identities.
+        assert!(fetch("refs/tags/pinned", false).is_err());
+        assert!(fetch(&pinned, true).is_err());
+
+        // A path that is no longer registered is not trusted.
+        db.delete(&path.to_absolute_path()).unwrap();
+        assert!(fetch(&pinned, false).is_err());
+        fs::rename(&moved, &repo).unwrap();
+        assert_eq!(fetch(&pinned, false).unwrap(), path);
+        fs::rename(&repo, &moved).unwrap();
+        assert_eq!(fetch(&pinned, false).unwrap(), path);
+
+        // Nor is a path whose contents no longer match its registration.
+        let destination = store.join(path.to_string());
+        fs::write(destination.join("value"), "corrupt").unwrap();
+        let error = fetch(&pinned, false).unwrap_err().to_string();
+        assert!(error.contains("git clone failed"), "{error}");
+        assert_eq!(fs::read_dir(&cache_dir).unwrap().count(), 1);
     }
 
     #[test]
