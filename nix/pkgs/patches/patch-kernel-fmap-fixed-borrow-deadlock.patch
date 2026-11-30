@@ -1,0 +1,248 @@
+Do not relock a held source address space when MAP_FIXED replaces a grant
+borrowed from it.
+
+fmap on another process's address-space handle (kfmap, ContextHandle::AddrSpace)
+holds the source address space's write lock while mapping into the caller.
+With MAP_FIXED, mmap first unmapped the destination range; when that range
+held a grant borrowed from the same source (Provider::External), Grant::unmap
+took the source's write lock again to release fmap pins and spun forever with
+interrupts disabled. relibc's exec hits this as soon as the new stack's
+argv/envp/auxv words fill a page: MmapGuard::remap re-fmaps the next stack page
+of the new address space MAP_FIXED over the previous one. The guest froze when
+Snix spawned the base vendor builder (749 arguments).
+
+kfmap now replaces the range itself through AddrSpace::munmap_holding, passing
+the held source grants down to Grant::unmap, then maps with
+MAP_FIXED_NOREPLACE under the same destination lock. AddrSpace::move passes
+the other held address space the same way.
+diff --git a/src/context/memory.rs b/src/context/memory.rs
+--- a/src/context/memory.rs
++++ b/src/context/memory.rs
+@@ -332,6 +332,7 @@ impl AddrSpaceWrapper {
+             &mut flusher,
+             requested_span,
+             unpin,
++            None,
+         )
+     }
+     pub fn r#move(
+@@ -350,6 +351,7 @@ impl AddrSpaceWrapper {
+         let dst = &mut *dst;
+ 
+         let mut src_flusher;
++        let src_lock = src_opt.as_ref().map(|(aw, _)| *aw);
+         let mut src_opt = match src_opt {
+             Some((aw, a)) => {
+                 src_flusher = Flusher::with_cpu_set(&aw.used_by, &aw.tlb_ack);
+@@ -380,6 +382,9 @@ impl AddrSpaceWrapper {
+                     &mut dst_flusher,
+                     PageSpan::new(base, new_page_count),
+                     unpin,
++                    // The source's write lock is held; a replaced grant borrowed from it
++                    // must not take that lock again.
++                    src_lock.zip(src_opt.as_mut().map(|(grants, _, _)| &mut **grants)),
+                 )?;
+                 if let Some(notify_files_out) = notify_files_out.as_mut() {
+                     notify_files_out.extend(notify_files);
+@@ -395,9 +400,9 @@ impl AddrSpaceWrapper {
+             }
+         };
+ 
+-        let (src_grants, src_mapper, src_flusher) = match &mut src_opt {
+-            Some((g, m, f)) => (&mut **g, &mut **m, &mut **f),
+-            None => (&mut dst.grants, &mut dst.table.utable, &mut dst_flusher),
++        let src_grants = match &mut src_opt {
++            Some((g, _, _)) => &mut **g,
++            None => &mut dst.grants,
+         };
+ 
+         if src_grants
+@@ -418,16 +423,30 @@ impl AddrSpaceWrapper {
+ 
+         if new_page_count < src_span.count {
+             let unpin = false;
+-            let notify_files = AddrSpace::munmap_inner(
+-                src_grants,
+-                src_mapper,
+-                src_flusher,
+-                PageSpan::new(
+-                    src_span.base.next_by(new_page_count),
+-                    src_span.count - new_page_count,
+-                ),
+-                unpin,
+-            )?;
++            let shrunk_span = PageSpan::new(
++                src_span.base.next_by(new_page_count),
++                src_span.count - new_page_count,
++            );
++            let notify_files = match &mut src_opt {
++                // The destination's write lock is held; a source grant borrowed from it must not
++                // take that lock again.
++                Some((grants, mapper, flusher)) => AddrSpace::munmap_inner(
++                    grants,
++                    mapper,
++                    flusher,
++                    shrunk_span,
++                    unpin,
++                    Some((dst_lock, &mut dst.grants)),
++                )?,
++                None => AddrSpace::munmap_inner(
++                    &mut dst.grants,
++                    &mut dst.table.utable,
++                    &mut dst_flusher,
++                    shrunk_span,
++                    unpin,
++                    None,
++                )?,
++            };
+             if let Some(notify_files_out) = notify_files_out.as_mut() {
+                 notify_files_out.extend(notify_files);
+             }
+@@ -436,10 +455,13 @@ impl AddrSpaceWrapper {
+         let mut remaining_src_span =
+             PageSpan::new(src_span.base, cmp::min(src_span.count, new_page_count));
+ 
+-        let to_remap = src_grants
+-            .conflicts(remaining_src_span)
+-            .map(|(b, _)| b)
+-            .collect::<Vec<_>>();
++        let to_remap = match &src_opt {
++            Some((grants, _, _)) => &**grants,
++            None => &dst.grants,
++        }
++        .conflicts(remaining_src_span)
++        .map(|(b, _)| b)
++        .collect::<Vec<_>>();
+ 
+         let mut prev_grant_end = src_span.base;
+ 
+@@ -595,12 +617,34 @@ impl AddrSpace {
+             mmap_min: MMAP_MIN_DEFAULT,
+         })
+     }
++    /// Unmap `span` while the caller also holds `locked`'s write lock; grants in `span` may
++    /// borrow from that address space.
++    pub fn munmap_holding(
++        &mut self,
++        this_lock: &AddrSpaceWrapper,
++        span: PageSpan,
++        locked: (&AddrSpaceWrapper, &mut UserGrants),
++    ) -> Result<UnmapVec> {
++        assert_eq!(this_lock.inner.as_mut_ptr(), self as *mut Self);
++        let unpin = false;
++        Self::munmap_inner(
++            &mut self.grants,
++            &mut self.table.utable,
++            &mut Flusher::with_cpu_set(&this_lock.used_by, &this_lock.tlb_ack),
++            span,
++            unpin,
++            Some(locked),
++        )
++    }
++    /// `locked` is another address space whose write lock the caller holds: a grant borrowed
++    /// from it is unpinned through these grants instead of taking that lock again.
+     fn munmap_inner(
+         this_grants: &mut UserGrants,
+         this_mapper: &mut PageMapper,
+         this_flusher: &mut Flusher,
+         mut requested_span: PageSpan,
+         unpin: bool,
++        mut locked: Option<(&AddrSpaceWrapper, &mut UserGrants)>,
+     ) -> Result<UnmapVec> {
+         let mut notify_files = UnmapVec::new();
+ 
+@@ -675,7 +719,12 @@ impl AddrSpace {
+             // Remove irrelevant region
+             // TODO: Lock ordering violation
+             let mut token = unsafe { CleanLockToken::new() };
+-            let unmap_result = grant.unmap(this_mapper, this_flusher, &mut token);
++            let unmap_result = grant.unmap(
++                this_mapper,
++                this_flusher,
++                locked.as_mut().map(|(lock, grants)| (*lock, &mut **grants)),
++                &mut token,
++            );
+ 
+             // Notify scheme that holds grant
+             if unmap_result.file_desc.is_some() {
+@@ -724,6 +773,7 @@ impl AddrSpace {
+                         &mut Flusher::with_cpu_set(&dst_lock.used_by, &dst_lock.tlb_ack),
+                         requested_span,
+                         unpin,
++                        None,
+                     )?;
+                     if let Some(notify_files_out) = notify_files_out {
+                         notify_files_out.append(&mut notify_files);
+@@ -779,7 +829,7 @@ impl AddrSpace {
+             // longer arc-rwlock wrapped, it cannot be referenced `External`ly by borrowing grants,
+             // so it should suffice to iterate over PageInfos and decrement and maybe deallocate
+             // the underlying pages (and send some funmaps).
+-            let res = { grant.unmap(&mut self.table.utable, &mut NopFlusher, token) };
++            let res = { grant.unmap(&mut self.table.utable, &mut NopFlusher, None, token) };
+ 
+             let _ = res.unmap(token);
+         }
+@@ -2017,6 +2067,7 @@ impl Grant {
+         mut self,
+         mapper: &mut PageMapper,
+         flusher: &mut impl GenericFlusher,
++        locked: Option<(&AddrSpaceWrapper, &mut UserGrants)>,
+         token: &mut CleanLockToken,
+     ) -> UnmapResult {
+         assert!(self.info.mapped);
+@@ -2028,11 +2079,20 @@ impl Grant {
+             ..
+         } = self.info.provider
+         {
+-            let mut guard = address_space.acquire_write(token.downgrade());
++            let mut guard;
++            let src_grants = match locked {
++                // The caller holds this address space's write lock, e.g. fmap with MAP_FIXED
++                // from it over a grant already borrowed from it. Locking it again would spin
++                // forever with interrupts disabled.
++                Some((lock, grants)) if core::ptr::eq(lock, &**address_space) => grants,
++                _ => {
++                    guard = address_space.acquire_write(token.downgrade());
++                    &mut guard.grants
++                }
++            };
+ 
+-            for (_, grant) in guard
+-                .grants
+-                .conflicts_mut(PageSpan::new(src_base, self.info.page_count))
++            for (_, grant) in
++                src_grants.conflicts_mut(PageSpan::new(src_base, self.info.page_count))
+             {
+                 match grant.provider {
+                     Provider::FmapBorrowed {
+diff --git a/src/scheme/proc.rs b/src/scheme/proc.rs
+--- a/src/scheme/proc.rs
++++ b/src/scheme/proc.rs
+@@ -547,11 +547,26 @@ impl KernelScheme for ProcScheme {
+                     // SAFETY: We've compared  Arc::ptr_eq(addrspace, dst_addr_space) before
+                     let mut dst_addrsp_guard =
+                         unsafe { dst_addr_space.acquire_rewrite(lock_token) };
++                    let mut dst_flags = map.flags;
++                    if let Some(dst_base) = requested_dst_base
++                        && map.flags.contains(MapFlags::MAP_FIXED)
++                        && !map.flags.contains(MapFlags::MAP_FIXED_NOREPLACE)
++                    {
++                        // Replace here rather than in mmap: the replaced range may hold a grant
++                        // borrowed from the source, whose write lock this thread already holds.
++                        notify_files.extend(dst_addrsp_guard.munmap_holding(
++                            dst_addr_space,
++                            PageSpan::new(dst_base, src_page_count.get()),
++                            (&**addrspace, &mut src_addr_space.grants),
++                        )?);
++                        // Still under the destination's lock, so nothing can reappear there.
++                        dst_flags |= MapFlags::MAP_FIXED_NOREPLACE;
++                    }
+                     dst_addrsp_guard.mmap(
+                         dst_addr_space,
+                         requested_dst_base,
+                         src_page_count,
+-                        map.flags,
++                        dst_flags,
+                         Some(&mut notify_files),
+                         |dst_page, _, dst_mapper, flusher| {
+                             Grant::borrow(

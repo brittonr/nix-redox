@@ -197,6 +197,22 @@ three-boot proof passed **153/153** with zero failures or skips in 6353.727
 seconds. The proof runs on four vCPUs again; builds still use one Cargo job.
 Capture: `/var/tmp/redox-self-hosting-captures/20261129T132345-native-rebuild-test/`.
 
+The seed later froze when Snix spawned the base vendor builder (249 crates,
+749 builder arguments): no builder output, then no console output or disk
+writes for 3.5 hours with one vCPU busy. gdb on a reproduction showed that CPU
+in `kfmap` of an address-space handle (`scheme/proc.rs`), via
+`AddrSpace::mmap` with `MAP_FIXED`, `munmap_inner` and `Grant::unmap`, spinning
+in `acquire_write` with interrupts off. Exec builds the new stack through such
+a handle and maps each further stack page `MAP_FIXED` over the borrowed
+previous one, which happens once argv, envp and auxv exceed one page. `kfmap`
+already held the new address space's write lock, and unmapping a grant
+borrowed from it took that lock again. The other vendor builders had at most
+~310 arguments.
+`nix/pkgs/patches/patch-kernel-fmap-fixed-borrow-deadlock.patch` passes the
+held address space down instead; the same hunks are in the guest's
+`native-sources/kernel.patch`. `exec-multipage-stack` in
+`test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
+
 Fresh-seed Cloud Hypervisor run `20261126T144640-native-rebuild-test` passed
 **140/140** with zero failures or skips in 5138.709 seconds, without
 `--resume-disk`. Before rebuilding, the guest killed a builder after it wrote
