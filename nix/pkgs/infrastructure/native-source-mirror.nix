@@ -35,12 +35,13 @@ pkgs.writeShellApplication {
       git -C "$repo" update-server-info
     done
 
-    jq -r '.files[] | "\(.url) \(.sha256 // "") \(.narHash // "")"' "$manifest" | while read -r url sha256 narHash; do
+    # "-" marks a missing hash: read collapses adjacent separators.
+    jq -r '.files[] | "\(.url) \(.sha256 // "-") \(.narHash // "-")"' "$manifest" | while read -r url sha256 narHash; do
       file=$(local_path "$url")
       [ -f "$file" ] && continue
       mkdir -p "$(dirname "$file")"
       curl -fsSL --retry 3 -o "$file.part" "$url"
-      if [ -n "$sha256" ]; then
+      if [ "$sha256" != - ]; then
         echo "$sha256  $file.part" | sha256sum -c --quiet -
       else
         actual=$(nix-prefetch-url --unpack --type sha256 "file://$file.part" 2>/dev/null)
