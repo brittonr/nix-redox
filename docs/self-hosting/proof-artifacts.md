@@ -213,6 +213,14 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+Offline QEMU/KVM run `20261201T094516-native-rebuild-test` (commit `8a68607855`,
+which adds the relibc DSO fault fix) passed **167/167** in 14829.932 seconds
+against the same mirror (1205 requests), with all nine identity checks. An
+earlier attempt at this commit timed out in `guest-source-ionVendor` because the
+host, short of memory, swapped out the guest's RAM; on a quiet host each source
+step took about as long as in run `20261201T041203`. Capture:
+`/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/`.
+
 Offline QEMU/KVM run `20261201T041203-native-rebuild-test` passed **167/167**
 with zero failures or skips in 10207.248 seconds. It ran the `35b12bbd20` tree
 plus the mirror fixes `4c6a71e59e` and `e5234bb28a`, with `--source-mirror`
