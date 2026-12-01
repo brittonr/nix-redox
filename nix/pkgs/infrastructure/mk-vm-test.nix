@@ -544,8 +544,13 @@ in
         ${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 --directory "$SOURCE_MIRROR" "$MIRROR_PORT" \
           > "$WORK_DIR/source-mirror.log" 2>&1 &
         MIRROR_PID=$!
-        REDOX_NETDEV="user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:80-tcp:127.0.0.1:$MIRROR_PORT"
         echo "  Mirror:  $SOURCE_MIRROR (guest http://10.0.2.100, no other network)"
+        # guestfwd's tcp: target is one connection opened at startup, so only the
+        # guest's first request would reach the server; cmd: runs one bridge per
+        # connection. A script keeps spaces out of the unquoted -netdev argument.
+        printf '#!/bin/sh\nexec ${pkgs.socat}/bin/socat - TCP:127.0.0.1:%s\n' "$MIRROR_PORT" > "$WORK_DIR/mirror-connect"
+        chmod +x "$WORK_DIR/mirror-connect"
+        REDOX_NETDEV="user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:$WORK_DIR/mirror-connect"
       fi
 
       # === Launch VM (also reused by each cold firmware restart) ===
