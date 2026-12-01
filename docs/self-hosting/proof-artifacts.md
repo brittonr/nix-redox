@@ -213,6 +213,18 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+QEMU/KVM run `20261130T200141-native-rebuild-test` (commit `35b12bbd20`) passed
+**166/166** with zero failures or skips in 16820.709 seconds. The guest prepared
+every source from pinned upstream fetches and built the kernel, bootloader,
+initfs tools and all initfs userspace (`base`, `bootstrap`, `ion`, `redoxfs`,
+`netutils`, `userutils`) itself; the native system bundle carried no host-built
+packages. The missing-driver case failed for the intended reason
+(`unavailable driver definitely-missing-driver`) without network access, since
+Snix reuses its fetchGit results by url and commit. The guest installed both EFI
+executables and the host matched all nine executing identities across seed,
+native and rollback boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/`.
+
 Fresh-seed Cloud Hypervisor run `20261126T144640-native-rebuild-test` passed
 **140/140** with zero failures or skips in 5138.709 seconds, without
 `--resume-disk`. Before rebuilding, the guest killed a builder after it wrote
