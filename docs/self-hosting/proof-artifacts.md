@@ -213,6 +213,18 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+Offline QEMU/KVM run `20261201T041203-native-rebuild-test` passed **167/167**
+with zero failures or skips in 10207.248 seconds. It ran the `35b12bbd20` tree
+plus the mirror fixes `4c6a71e59e` and `e5234bb28a`, with `--source-mirror`
+pointing at a mirror filled by `nix run .#native-source-mirror` (32
+repositories, 1169 files). QEMU ran with `restrict=on`, so the guest's only
+route was the mirror at 10.0.2.100. The mirror served 1205 requests: crates,
+dumb-HTTP git repositories and `rust-src`. All 348 of its 404s were git's
+loose-object probes before pack reads. The guest prepared every source, built
+the whole system and installed both EFI executables. The host matched all
+nine executing identities across seed, native and rollback boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-offline-35b12bb-3/`.
+
 QEMU/KVM run `20261130T200141-native-rebuild-test` (commit `35b12bbd20`) passed
 **166/166** with zero failures or skips in 16820.709 seconds. The guest prepared
 every source from pinned upstream fetches and built the kernel, bootloader,
