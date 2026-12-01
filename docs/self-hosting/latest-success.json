@@ -104,48 +104,48 @@
               "/nix/store/ycn8mhmqy6lx25wd7j045aax3b08gn9r-redox-bootloader-native-boot-proof-unstable"
             ],
             "initfs": [
-              "/nix/store/x60xq6llq06wbbb1l8gy5i0jk31q1m0y-redox-initfs-unstable"
+              "/nix/store/9z5gdj96g0zpqvazxclr9v30jyx1hhdx-redox-initfs-unstable"
             ],
             "kernel": [
-              "/nix/store/2nh4qynaynqn08p2wkypy5s4li9qrdqs-redox-kernel-native-boot-proof-unstable"
+              "/nix/store/a955qfjcmn87sin4arplww0zd7jji6lz-redox-kernel-native-boot-proof-unstable"
             ]
           },
           "index": 0,
           "phase": "seed",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-0-seed.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-0-seed.serial.log",
             "present": true,
-            "size_bytes": 16716
+            "size_bytes": 540102
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-0-seed.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-0-seed.vmm.log",
             "present": true,
-            "size_bytes": 681
+            "size_bytes": 128
           }
         },
         {
           "identities": {
             "bootloader": [
-              "/nix/store/396dyfmz9mhhcp3q8p8dyan0b3bi8cq9-redox-bootloader-native-rebuild"
+              "/nix/store/xcad9n5xvj4zv79mzhmgd9jf58a8vwwq-redox-bootloader-native-rebuild"
             ],
             "initfs": [
-              "/nix/store/45hj4qh72lh8xzn43n4cqwcbwz28j5aj-redox-initfs-native"
+              "/nix/store/znjrpyp6bl5q93zfg85blmcdw6xgzw5w-redox-initfs-native"
             ],
             "kernel": [
-              "/nix/store/fklq5a1fmrrxn81dbr7a71rj4yy9kz92-redox-kernel-native-rebuild"
+              "/nix/store/sipca8js4l4rj85zjcb6h1xh8bjjr0wn-redox-kernel-native-rebuild"
             ]
           },
           "index": 1,
           "phase": "native",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-1-native.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-1-native.serial.log",
             "present": true,
-            "size_bytes": 7278
+            "size_bytes": 8962
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-1-native.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-1-native.vmm.log",
             "present": true,
-            "size_bytes": 681
+            "size_bytes": 128
           }
         },
         {
@@ -154,45 +154,45 @@
               "/nix/store/ycn8mhmqy6lx25wd7j045aax3b08gn9r-redox-bootloader-native-boot-proof-unstable"
             ],
             "initfs": [
-              "/nix/store/x60xq6llq06wbbb1l8gy5i0jk31q1m0y-redox-initfs-unstable"
+              "/nix/store/9z5gdj96g0zpqvazxclr9v30jyx1hhdx-redox-initfs-unstable"
             ],
             "kernel": [
-              "/nix/store/2nh4qynaynqn08p2wkypy5s4li9qrdqs-redox-kernel-native-boot-proof-unstable"
+              "/nix/store/a955qfjcmn87sin4arplww0zd7jji6lz-redox-kernel-native-boot-proof-unstable"
             ]
           },
           "index": 2,
           "phase": "rollback",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-2-rollback.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-2-rollback.serial.log",
             "present": true,
-            "size_bytes": 7148
+            "size_bytes": 8684
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/boot-2-rollback.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/boot-2-rollback.vmm.log",
             "present": true,
-            "size_bytes": 681
+            "size_bytes": 128
           }
         }
       ],
-      "capture_dir": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test",
-      "duration_seconds": 3208,
-      "excerpt_path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/excerpt.txt",
+      "capture_dir": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb",
+      "duration_seconds": 16824,
+      "excerpt_path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/excerpt.txt",
       "exit_code": 0,
-      "finished_at": "2026-11-22T00:18:06-05:00",
+      "finished_at": "2026-12-01T00:42:05-05:00",
       "flow": "native-rebuild-test",
-      "git_dirty": true,
-      "git_rev": "1318737",
-      "run_id": "20261121T232438-native-rebuild-test",
-      "started_at": "2026-11-21T23:24:38-05:00",
-      "summary_path": "/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test/summary.json",
+      "git_dirty": false,
+      "git_rev": "35b12bb",
+      "run_id": "20261130T200141-native-rebuild-test",
+      "started_at": "2026-11-30T20:01:41-05:00",
+      "summary_path": "/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/summary.json",
       "test_counts": {
         "fail": 0,
         "failure_lines": [],
-        "pass": 134,
+        "pass": 166,
         "skip": 0,
         "tests_complete": true,
         "tests_started": true,
-        "total": 134
+        "total": 166
       },
       "verdict": "pass"
     },
@@ -316,25 +316,26 @@
       "verdict": "pass"
     },
     "snix-compile-test": {
-      "capture_dir": "/var/tmp/redox-self-hosting-captures/20261028T091421-snix-compile-test",
-      "duration_seconds": 3234,
-      "excerpt_path": "/var/tmp/redox-self-hosting-captures/20261028T091421-snix-compile-test/excerpt.txt",
+      "boot_cycles": [],
+      "capture_dir": "/var/tmp/redox-self-hosting-captures/20261201T021507-snix-compile-test",
+      "duration_seconds": 5987,
+      "excerpt_path": "/var/tmp/redox-self-hosting-captures/20261201T021507-snix-compile-test/excerpt.txt",
       "exit_code": 0,
-      "finished_at": "2026-10-28T10:08:15-04:00",
+      "finished_at": "2026-12-01T03:54:54-05:00",
       "flow": "snix-compile-test",
-      "git_dirty": true,
-      "git_rev": "8a9604d9",
-      "run_id": "20261028T091421-snix-compile-test",
-      "started_at": "2026-10-28T09:14:21-04:00",
-      "summary_path": "/var/tmp/redox-self-hosting-captures/20261028T091421-snix-compile-test/summary.json",
+      "git_dirty": false,
+      "git_rev": "fb4e8b6",
+      "run_id": "20261201T021507-snix-compile-test",
+      "started_at": "2026-12-01T02:15:07-05:00",
+      "summary_path": "/var/tmp/redox-self-hosting-captures/20261201T021507-snix-compile-test/summary.json",
       "test_counts": {
         "fail": 0,
         "failure_lines": [],
-        "pass": 8,
+        "pass": 9,
         "skip": 0,
         "tests_complete": true,
         "tests_started": true,
-        "total": 8
+        "total": 9
       },
       "verdict": "pass"
     },
@@ -412,5 +413,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-11-23T07:04:29-05:00"
+  "updated_at": "2026-12-01T03:54:54-05:00"
 }

@@ -6,10 +6,10 @@ See `docs/self-hosting/proof-artifacts.md` for the capture contract.
 | Flow | Run ID | Finished | Commit | Tests | Capture dir |
 |---|---|---|---|---|---|
 | self-hosting-test | 20261123T052934-self-hosting-test | 2026-11-23T07:04:29-05:00 | `bff2526` | 90/90 pass | `/var/tmp/redox-self-hosting-captures/20261123T052934-self-hosting-test` |
-| snix-compile-test | 20261028T091421-snix-compile-test | 2026-10-28T10:08:15-04:00 | `8a9604d9` | 8/8 pass | `/var/tmp/redox-self-hosting-captures/20261028T091421-snix-compile-test` |
+| snix-compile-test | 20261201T021507-snix-compile-test | 2026-12-01T03:54:54-05:00 | `fb4e8b6` | 9/9 pass | `/var/tmp/redox-self-hosting-captures/20261201T021507-snix-compile-test` |
 | snix-sandbox-test | 20261122T021951-snix-sandbox-test | 2026-11-22T02:37:18-05:00 | `aa8d62f` | 21/21 pass | `/var/tmp/redox-self-hosting-captures/20261122T021951-snix-sandbox-test` |
 | kernel-rebuild-test | 20261121T225259-kernel-rebuild-test | 2026-11-21T23:18:34-05:00 | `1318737` | 10/10 pass | `/var/tmp/redox-self-hosting-captures/20261121T225259-kernel-rebuild-test` |
-| native-rebuild-test | 20261121T232438-native-rebuild-test | 2026-11-22T00:18:06-05:00 | `1318737` | 134/134 pass | `/var/tmp/redox-self-hosting-captures/20261121T232438-native-rebuild-test` |
+| native-rebuild-test | 20261130T200141-native-rebuild-test | 2026-12-01T00:42:05-05:00 | `35b12bb` | 166/166 pass | `/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb` |
 | file-source-context-smoke | 20261106T152938-file-source-context-smoke | 2026-11-06T15:29:43-05:00 | `295c2479` | 6/6 pass | `/var/tmp/redox-self-hosting-captures/20261106-file-context-smoke-295c2479-3` |
 | ln-directory-smoke | 20261106T203242-ln-directory-smoke | 2026-11-06T20:32:52-05:00 | `04f6d6bb` | 6/6 pass | `/var/tmp/redox-self-hosting-captures/20261106-ln-symlink-write-after` |
 | native-cc-probe | 20261106T172358-native-cc-probe | 2026-11-06T17:24:29-05:00 | `295c2479` | 3/3 pass | `/var/tmp/redox-self-hosting-captures/20261106-native-cc-stdin-n5inr` |
