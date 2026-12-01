@@ -77,6 +77,12 @@ let
       # strrchr/wcsrchr(s, 0) must return the terminator, not NULL (GNU patch's
       # safe.c computes strrchr(path, 0) - 1 and segfaulted on NULL).
       ./patches/relibc/patch-relibc-strrchr-nul.patch
+      # Embedded copies (librustc_driver.so) never initialized their signal
+      # action table, so a fatal fault on their threads re-executed forever.
+      ./patches/relibc/patch-relibc-dso-signal-defaults.patch
+      # Embedded copies grow the shared file table and environ; give every
+      # copy ld.so's heap so one dlmalloc never frees another's chunks.
+      ./patches/relibc/patch-relibc-dso-shared-allocator.patch
     ];
 
     postUnpack = ''

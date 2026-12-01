@@ -1222,6 +1222,16 @@ let
     inherit (redoxLib) stubLibs;
   };
 
+  dso-fault-test = import ../pkgs/userspace/dso-fault-test.nix {
+    inherit
+      pkgs
+      lib
+      redoxTarget
+      ;
+    inherit (modularPkgs.system) relibc;
+    inherit (redoxLib) stubLibs;
+  };
+
   # === Per-crate ion build (unit2nix) ===
   ionPerCrate = mkCrossPackage {
     pname = "ion-shell";
@@ -1539,6 +1549,7 @@ in
       lld-wrapper
       proc-dump
       waitpid-stress
+      dso-fault-test
       ;
 
     # Infrastructure (needed by module system)

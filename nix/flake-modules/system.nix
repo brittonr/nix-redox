@@ -130,6 +130,7 @@ let
     lld-wrapper = self'.packages.lld-wrapper or null;
     proc-dump = self'.packages.proc-dump or null;
     waitpid-stress = self'.packages.waitpid-stress or null;
+    dso-fault-test = self'.packages.dso-fault-test or null;
   };
 
   # Pre-built system configurations using profiles

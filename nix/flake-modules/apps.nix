@@ -41,6 +41,7 @@ let
       "build-bridge"
       "testBinaryCache"
       "waitpid-stress"
+      "dso-fault-test"
       "initfs"
       "initfsGraphical"
       "initfsTools"
