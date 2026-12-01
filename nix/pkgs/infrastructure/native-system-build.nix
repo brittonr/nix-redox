@@ -243,6 +243,9 @@ mkNative "redox-system-native" {
   printf '%s' ${lib.escapeShellArg (toString etc)} > "$out/etc-source-path"
   ln -s ${etc}/etc "$out/etc"
   ln -s ${tools} "$out/native-tools"
+  # The guest-built C library with programs linked against it; the rest of
+  # the graph still links against the seed's sysroot.
+  ln -s ${userspace.relibcProof} "$out/native-relibc-proof"
 '' + writeFile "root-files/startup.sh" initScripts.startupContent
   + ''chmod 0755 "$out/root-files/startup.sh"
   ''

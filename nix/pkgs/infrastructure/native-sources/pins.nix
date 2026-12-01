@@ -23,6 +23,9 @@ in
   redox-log = git "redox-log-src";
   orbclient = git "orbclient-src";
   redox-scheme = git "redox-scheme-src";
+  # relibc's submodules (nix/pkgs/system/relibc.nix).
+  openlibm = git "openlibm-src";
+  dlmalloc-rs = git "dlmalloc-rs-src";
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
   netutils = git "netutils-src";

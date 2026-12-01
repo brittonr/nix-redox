@@ -19,6 +19,8 @@ in
   lldWrapper = tool "lld-wrapper";
   make = tool "gnu-make";
   nasm = tool "redox-nasm";
+  # relibc's header generator (native-userspace-build.nix).
+  cbindgen = tool "redox-cbindgen";
   sysroot = tool "redox-sysroot";
   git = tool "redox-git";
   snix = tool "snix-redox";

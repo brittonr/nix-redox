@@ -18,6 +18,7 @@ let
     ++ (if has "base.patch" then [ set.baseVendor ] else [ ])
     ++ (if has "ion-Cargo.lock" then [ set.ionVendor set.redoxfsVendor ] else [ ])
     ++ (if has "bootstrap-Cargo.lock" then [ set.bootstrapVendor ] else [ ])
+    ++ (if has "relibc.patch" then [ set.relibcVendor ] else [ ])
     ++ (if has "netutils.patch" then [ set.netutilsVendor set.userutilsVendor ] else [ ])
     ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
   gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);

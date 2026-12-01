@@ -13,7 +13,8 @@
 #       rust-src-Cargo.lock (unmodified; checked against the fetched rust-src),
 #       initfs-tools.patch, initfs-tools-workspace.toml, initfs-tools-Cargo.lock,
 #       base.patch, acpi.patch, bootstrap.patch, bootstrap-Cargo.lock,
-#       ion.patch, ion-Cargo.lock, redoxfs.patch, netutils.patch
+#       ion.patch, ion-Cargo.lock, redoxfs.patch, netutils.patch,
+#       relibc.patch (the host's relibc patch series, concatenated)
 #       pins.json  — upstream revisions and hashes from flake.lock
 #
 # The guest fetches the pinned sources, rust-src and crates itself, applies the
@@ -30,6 +31,7 @@
 let
   targetArch = builtins.head (lib.splitString "-" redoxTarget);
   stage0Tools = import ./stage0-tools.nix { inherit seedPackages; };
+  relibcPatches = import ../system/patches/relibc/series.nix;
 in
 pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   mkdir -p $out/kernel $out/bootloader $out/sources
@@ -56,6 +58,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${../userspace/ion-Cargo.lock} $out/sources/ion-Cargo.lock
   cp ${../../patches/redoxfs-fmap-generation.patch} $out/sources/redoxfs.patch
   cp ${./native-sources/netutils.patch} $out/sources/netutils.patch
+  cat ${lib.concatMapStringsSep " " (patch: "${patch}") relibcPatches} > $out/sources/relibc.patch
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
   cp ${./run-native-kernel-rebuild-test.sh} $out/run-native-kernel-rebuild-test.sh

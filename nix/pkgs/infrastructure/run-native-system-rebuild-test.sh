@@ -342,7 +342,7 @@ RUST
   # One bounded step per source so a stall names the fetch or patch it is in.
   # userutils is the pinned checkout itself, fetched while evaluating its vendor.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
-    baseVendor base bootstrapVendor bootstrap ionVendor ion redoxfsVendor redoxfs \
+    baseVendor base bootstrapVendor bootstrap relibcVendor relibc ionVendor ion redoxfsVendor redoxfs \
     netutilsVendor netutils userutilsVendor; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
@@ -353,6 +353,10 @@ RUST
       --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
   done
   require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
+  # relibc from the guest's sources and programs linked against it, which the
+  # system graph links into the toplevel; named and bounded here.
+  require guest-relibc-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).relibcProof"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild
@@ -460,6 +464,28 @@ RUST
     check "initfs-storage-$driver-retained" contains "$work/initfs.dump" "\`$driver\`"
   done
   artifact initfs-dump "$work/initfs.dump"
+
+  # Programs linked against the guest-built relibc (not the seed's sysroot),
+  # taken from the toplevel the graph built; each runs bounded.
+  local relibc_proof="$expected/native-relibc-proof" program expected_output
+  require native-relibc-proof test -x "$relibc_proof/bin/hello-c-static"
+  run_to() {
+    local out=$1
+    shift
+    "$@" >"$out" 2>&1
+  }
+  for program in hello-c-static hello-c-dynamic hello-rust; do
+    case $program in
+    hello-rust) expected_output='relibc-native-proof: rust 1' ;;
+    *) expected_output='relibc-native-proof: c 1 1' ;;
+    esac
+    check "relibc-$program-runs" bounded 120 run_to "$work/relibc-$program.out" "$relibc_proof/bin/$program"
+    check "relibc-$program-output" test "$(<"$work/relibc-$program.out")" = "$expected_output"
+    artifact "relibc-$program" "$work/relibc-$program.out"
+  done
+  # The dynamic program's ld.so is the guest-built one, not the seed's /lib.
+  check relibc-dynamic-interpreter contains "$relibc_proof/hello-c-dynamic.elf" \
+    '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
 
   # Compare actual init consumer files against the generated root-files tree,
   # including content and removal. An /etc shadow copy alone is insufficient:

@@ -50,8 +50,8 @@ shares the init-script, PCI and initfs renderers with the host module system.
 - The native graph is exercised by `native-rebuild-test`, `kernel-rebuild-test`
   and `self-hosting-test`; extending it keeps one tested path.
 
-The kernel, bootloader, initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`,
-`netutils`, `userutils` and Snix sources are
+The kernel, bootloader, initfs tools, `base`, `bootstrap`, `relibc`, `ion`,
+`redoxfs`, `netutils`, `userutils` and Snix sources are
 prepared in the guest. The images carry only recipes, unified patches, the
 repository's lock files and `pins.json`, which
 takes the Git revisions and NAR hashes from `flake.lock`
@@ -74,6 +74,13 @@ generation's package profile still lists the seed's own packages, whose
 sources are prepared when producing the seed. Moving those into Redox is the
 rest of #33.
 
+The native graph also builds relibc from its pinned source, submodules and the
+host's patch series, with the seed's rustc (`-Z build-std`), clang, make and
+cbindgen. It links a static and a dynamic C hello and a Rust hello (the seed's
+std) against that relibc, runs them while building and again after the
+rebuild, and links the proof into the generation as `native-relibc-proof`.
+Everything else still links against the seed's sysroot.
+
 ## Scope
 
 Built in the guest:
@@ -82,6 +89,8 @@ Built in the guest:
 - initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`, `netutils` and
   `userutils` for the initfs, initfs archive, `/etc`,
   init scripts, PCI configuration;
+- relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`), not yet
+  used by the rest of the graph;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;
@@ -135,6 +144,9 @@ patches live in `snix-upstream-source.nix`, so both paths consume the same
 patched crates.
 
 `nix build .#checks.x86_64-linux.snix-source-agreement` fails if the guest
-bundle's combined tree differs from the host tree. The kernel builder
+bundle's combined tree differs from the host tree. `relibc-source-agreement`
+fails if `git apply` of the host's relibc patch series gives a different tree
+from the host's, or if relibc's Makefile or build scripts change under the
+guest recipe that writes their steps out. The kernel builder
 assembles trampolines with the seed's native NASM. The native graph does not
 yet rebuild every stage0 tool or userspace package.

@@ -666,6 +666,7 @@ let
         "sources/ion-Cargo.lock",
         "sources/redoxfs.patch",
         "sources/netutils.patch",
+        "sources/relibc.patch",
         "sources/pins.json",
     ):
         expect(rel)
@@ -675,7 +676,7 @@ let
         if (bundle / rel).exists():
             missing.append(f"{rel} (host-prepared tree present)")
     pins = json.loads((bundle / "sources/pins.json").read_text()) if (bundle / "sources/pins.json").is_file() else {}
-    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "ion", "redoxfs", "netutils", "userutils"):
+    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "openlibm", "dlmalloc-rs", "ion", "redoxfs", "netutils", "userutils"):
         checked.append(f"sources/pins.json:{pin}")
         if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
             missing.append(f"sources/pins.json:{pin} (no pinned revision)")

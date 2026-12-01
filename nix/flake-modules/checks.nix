@@ -258,6 +258,58 @@ let
           touch $out
         '';
 
+      # The host patches relibc with GNU patch (nix/pkgs/system/relibc.nix);
+      # the guest places the same submodule checkouts and `git apply`s the
+      # series concatenated, as native-kernel-rebuild-bundle.nix stages it.
+      # Only the host's shebang rewrites and patch backups may differ. The
+      # guest recipe (native-userspace-build.nix) writes out the steps of
+      # relibc's Makefile, config.mk, renamesyms.sh and openlibm's Make.inc;
+      # a change to them fails here until the recipe is updated.
+      relibc-source-agreement =
+        let
+          inherit (self) inputs;
+          series = import ../pkgs/system/patches/relibc/series.nix;
+          mirrored = [
+            {
+              file = "${inputs.relibc-src}/Makefile";
+              sha256 = "8bc355d0f00f814e173c094275d948ba7726835d5b541087e004bd8ac7f3eaeb";
+            }
+            {
+              file = "${inputs.relibc-src}/config.mk";
+              sha256 = "9e63742b3029438dfcc5cdcf63bc672ee18f0685633e42b00bc992bcb7e8d626";
+            }
+            {
+              file = "${inputs.relibc-src}/renamesyms.sh";
+              sha256 = "852d1d2c03fa3cc763a84c26a5c51fcec0644160210c62ca0f4e40395301f110";
+            }
+            {
+              file = "${inputs.openlibm-src}/Make.inc";
+              sha256 = "6a4e06729133e38d411407e97d1456f634ac198ea8f1f96cd50af69c79e260b9";
+            }
+          ];
+          changed = lib.filter (m: builtins.hashFile "sha256" m.file != m.sha256) mirrored;
+        in
+        pkgs.runCommand "check-relibc-source-agreement" { nativeBuildInputs = [ pkgs.git ]; } ''
+          ${lib.concatMapStrings (m: ''
+            echo "${m.file} changed: update the relibc recipe in native-userspace-build.nix and its hash here" >&2
+          '') changed}
+          test ${toString (builtins.length changed)} = 0
+          cp -r ${inputs.relibc-src} guest
+          chmod -R u+w guest
+          rm -rf guest/openlibm guest/dlmalloc-rs
+          cp -r ${inputs.openlibm-src} guest/openlibm
+          cp -r ${inputs.dlmalloc-rs-src} guest/dlmalloc-rs
+          chmod -R u+w guest
+          cat ${lib.concatMapStringsSep " " (patch: "${patch}") series} > relibc.patch
+          (cd guest && git apply -p1 ../relibc.patch)
+          patchShebangs guest
+          cp -r ${packages.relibc.src} host
+          chmod -R u+w host
+          find host -name '*.orig' -delete
+          diff -r host guest
+          touch $out
+        '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

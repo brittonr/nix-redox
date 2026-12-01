@@ -1,8 +1,8 @@
 # Guest-side preparation of the kernel, bootloader, initfs tools, base,
-# bootstrap, ion, redoxfs, netutils, userutils and Snix source bundles from
-# pinned upstream sources. Evaluated by Snix inside Redox; the host supplies
-# only `pins` (from flake.lock), the patches and lock files in this directory
-# and, for Snix, snix-redox's own source.
+# bootstrap, relibc, ion, redoxfs, netutils, userutils and Snix source bundles
+# from pinned upstream sources. Evaluated by Snix inside Redox; the host
+# supplies only `pins` (from flake.lock), the patches and lock files in this
+# directory and, for Snix, snix-redox's own source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -76,6 +76,7 @@ let
   # The repository's lock for bootstrap (nix/pkgs/infrastructure/bootstrap.nix),
   # which replaces upstream's.
   bootstrapLock = ./bootstrap-Cargo.lock;
+  relibcUpstream = fetch pins.relibc;
   ionUpstream = fetch pins.ion;
   # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
   # replaces upstream's.
@@ -241,6 +242,22 @@ in
   bootstrapVendor = vendor {
     name = "redox-bootstrap-vendor";
     lockFiles = [ bootstrapLock ];
+    stagedLocks = [ rustLock ];
+  };
+
+  # The C library (nix/pkgs/system/relibc.nix): the pinned checkout with its
+  # openlibm and dlmalloc-rs submodules and the host's patch series
+  # (nix/pkgs/system/patches/relibc/series.nix, concatenated by the bundle).
+  # Its git dependencies (object, the kernel's syscall crate, redox-rings,
+  # redox-buffer-pool) are vendored at the locked commits, beside build-std's
+  # crates.
+  relibc = prepare "relibc-source" relibcUpstream {
+    openlibm = fetch pins.openlibm;
+    dlmalloc-rs = fetch pins.dlmalloc-rs;
+  } ./relibc.patch;
+  relibcVendor = vendor {
+    name = "relibc-vendor";
+    lockFiles = [ "${relibcUpstream}/Cargo.lock" ];
     stagedLocks = [ rustLock ];
   };
 
