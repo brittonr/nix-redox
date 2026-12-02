@@ -9,7 +9,7 @@
 # regenerate bootstrap-Cargo.lock:
 #   1. Copy base-src bootstrap/ and initfs/ to a temp dir
 #   2. Patch bootstrap/Cargo.toml: replace redox-rt git dep with path to relibc-src/redox-rt
-#   3. Replace initfs workspace dependencies with explicit versions; remove workspace lints
+#   3. Apply native-sources/bootstrap.patch (explicit initfs dependencies, no workspace lints)
 #   4. Start from upstream bootstrap/Cargo.lock, dropping git sources for local redox-rt/generic-rt
 #   5. Resolve with Cargo, preserving upstream's locked kernel syscall revision
 #   6. Copy Cargo.lock here and refresh the vendor hash from the build's mismatch error
@@ -46,23 +46,12 @@ let
         --replace-fail 'redox-rt = { git = "https://gitlab.redox-os.org/redox-os/relibc.git", default-features = false }' \
                        'redox-rt = { path = "${relibc-src}/redox-rt", default-features = false }'
 
-      # Replace workspace-inherited dependencies with explicit versions.
-      # The initfs crates now use anyhow.workspace = true and log.workspace = true
-      # inherited from the base root Cargo.toml, but we only copy bootstrap/ and initfs/.
-      find initfs -name Cargo.toml -exec sed -i \
-        -e 's/anyhow.workspace = true/anyhow = "1"/g' \
-        -e 's/log.workspace = true/log = "0.4"/g' \
-        -e 's/plain.workspace = true/plain = "0.2"/g' \
-        {} +
-
-      # Remove workspace lints inherited from base root (not available standalone)
-      find initfs -name Cargo.toml -exec sed -i '/^\[lints\]$/,/^workspace = true$/d' {} +
+      # Init's environment from init.env; initfs without base's workspace
+      # root. Shared with the guest build (native-sources/default.nix).
+      patch -p1 < ${./native-sources/bootstrap.patch}
 
       # Forward ptrace handle opens (trace, mem) from procmgr to kernel
       ${pkgs.python3}/bin/python3 ${../system/patches/bootstrap/patch-procmgr-ptrace-forward.py} .
-
-      # Read optional /scheme/initfs/etc/init.env for init debug config
-      ${pkgs.python3}/bin/python3 ${../system/patches/bootstrap/patch-bootstrap-init-env.py} .
 
       runHook postPatch
     '';
@@ -176,6 +165,8 @@ pkgs.stdenv.mkDerivation {
     cp $BOOTSTRAP_DIR/bootstrap $out/bin/
     runHook postInstall
   '';
+
+  passthru.src = patchedSrc;
 
   meta = with lib; {
     description = "Redox bootstrap loader";

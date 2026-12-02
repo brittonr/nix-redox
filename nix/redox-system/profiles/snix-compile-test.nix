@@ -29,11 +29,32 @@ let
                           echo "FUNC_TEST:snix-src-present:FAIL:/usr/src/snix-redox/build.nix missing"
                         end
 
-                        if exists -d /usr/src/snix-redox/vendor
-                          echo "FUNC_TEST:snix-vendor-present:PASS"
+                        if exists -f /usr/src/snix-redox/sources/default.nix
+                          echo "FUNC_TEST:snix-sources-present:PASS"
                         else
-                          echo "FUNC_TEST:snix-vendor-present:FAIL:/usr/src/snix-redox/vendor missing"
+                          echo "FUNC_TEST:snix-sources-present:FAIL:/usr/src/snix-redox/sources/default.nix missing"
                         end
+
+                        # The build fetches the pinned Snix checkout and every
+                        # crate; wait for a DHCP address first.
+                        /nix/system/profile/bin/bash -c '
+                          address=""
+                          for ((attempt = 0; attempt < 120; attempt++)); do
+                            if [ -f /scheme/netcfg/ifaces/eth0/addr/list ]; then
+                              address=$(cat /scheme/netcfg/ifaces/eth0/addr/list)
+                              case "$address" in
+                              "" | 0.0.0.0* | "Not configured"*) address="" ;;
+                              *) break ;;
+                              esac
+                            fi
+                            sleep 1
+                          done
+                          if [ -n "$address" ]; then
+                            echo "FUNC_TEST:guest-network-address:PASS"
+                          else
+                            echo "FUNC_TEST:guest-network-address:FAIL:no DHCP address on eth0"
+                          fi
+                        '
 
                         if exists -f /nix/system/profile/bin/ld.lld
                           echo "FUNC_TEST:lld-exists:PASS"
@@ -50,6 +71,13 @@ let
                           export CARGO_INCREMENTAL=0
                           export RAYON_NUM_THREADS=4
                           export RUST_BACKTRACE=1
+                          export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+                          export GIT_SSL_CAINFO=$SSL_CERT_FILE
+                          # --source-mirror: pristine sources at 10.0.2.100 only.
+                          if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+                            export REDOX_SOURCE_MIRROR=http://10.0.2.100
+                            echo "FUNC_TEST:guest-source-mirror:PASS"
+                          fi
                           rm -f /tmp/.cc-wrapper-raw-args /tmp/.cc-wrapper-stderr /tmp/.cc-wrapper-shared-cmd /tmp/.cc-wrapper-last-err /tmp/snix-compile-output /tmp/snix-compile-err /tmp/snix-rustc.log 2>/dev/null
                           : > /tmp/snix-compile-output
                           : > /tmp/snix-compile-err
@@ -272,5 +300,13 @@ selfHosting
         else
           [ ]
       );
+  };
+
+  # The Snix recipes fetch pinned sources and crates over QEMU's user-mode network.
+  "/networking" = (selfHosting."/networking" or { }) // {
+    enable = true;
+    mode = "auto";
+    dns = [ "10.0.2.3" ];
+    defaultRouter = "10.0.2.2";
   };
 }

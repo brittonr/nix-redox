@@ -1,0 +1,9 @@
+[package]
+name = "snix-protos"
+version = "0.1.0"
+edition = "2021"
+description = "Compile Snix .proto files to descriptor sets with a pure-Rust compiler"
+
+[dependencies]
+protox = "0.10"
+prost = "0.14"

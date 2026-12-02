@@ -1,0 +1,711 @@
+libc++, libc++abi and libunwind for the native system, applied to the subset of
+the LLVM 21.1.2 release trees and LLVM libc headers that native-sources/default.nix
+places (llvm-pin.nix). It reproduces the tree the host builds from
+(nix/pkgs/userspace/libcxx-redox.nix): the Redox fork's changes (llvm-project
+9c9daa44: libc++'s __config, libunwind's Redox and SGX support), then the host
+recipe's source edits before cmake (wchar_stubs_redox.cpp and its CMake entry,
+locale.cpp's mbstate_t initializers, the libc-stubs headers) and its
+force-included wchar_compat.h at the tree root. The flake check
+libcxx-source-agreement fails when this no longer gives the host's tree.
+
+diff --git a/libc-stubs/hdr/fenv_macros.h b/libc-stubs/hdr/fenv_macros.h
+new file mode 100644
+index 0000000..d0195c5
+--- /dev/null
++++ b/libc-stubs/hdr/fenv_macros.h
+@@ -0,0 +1,4 @@
++      #ifndef LLVM_LIBC_HDR_FENV_MACROS_H
++      #define LLVM_LIBC_HDR_FENV_MACROS_H
++      #include <fenv.h>
++      #endif
+diff --git a/libc-stubs/hdr/limits_macros.h b/libc-stubs/hdr/limits_macros.h
+new file mode 100644
+index 0000000..fb93ac3
+--- /dev/null
++++ b/libc-stubs/hdr/limits_macros.h
+@@ -0,0 +1,4 @@
++      #ifndef LLVM_LIBC_HDR_LIMITS_MACROS_H
++      #define LLVM_LIBC_HDR_LIMITS_MACROS_H
++      #include <limits.h>
++      #endif
+diff --git a/libc-stubs/hdr/math_macros.h b/libc-stubs/hdr/math_macros.h
+new file mode 100644
+index 0000000..475e663
+--- /dev/null
++++ b/libc-stubs/hdr/math_macros.h
+@@ -0,0 +1,4 @@
++      #ifndef LLVM_LIBC_HDR_MATH_MACROS_H
++      #define LLVM_LIBC_HDR_MATH_MACROS_H
++      #include <math.h>
++      #endif
+diff --git a/libc-stubs/hdr/types/float128.h b/libc-stubs/hdr/types/float128.h
+new file mode 100644
+index 0000000..e63b96e
+--- /dev/null
++++ b/libc-stubs/hdr/types/float128.h
+@@ -0,0 +1,3 @@
++      #ifndef LLVM_LIBC_HDR_TYPES_FLOAT128_H
++      #define LLVM_LIBC_HDR_TYPES_FLOAT128_H
++      #endif
+diff --git a/libcxx/include/__config b/libcxx/include/__config
+index 4f9d8cd..43b7977 100644
+--- a/libcxx/include/__config
++++ b/libcxx/include/__config
+@@ -841,6 +841,7 @@ typedef __char32_t char32_t;
+         defined(__GNU__) ||                                                                                            \
+         defined(__APPLE__) ||                                                                                          \
+         defined(__MVS__) ||                                                                                            \
++        defined(__redox__) ||                                                                                          \
+         defined(_AIX) ||                                                                                               \
+         defined(__EMSCRIPTEN__)
+ // clang-format on
+@@ -925,7 +926,7 @@ typedef __char32_t char32_t;
+ #  endif
+ 
+ #  if defined(__BIONIC__) || defined(__NuttX__) || defined(__Fuchsia__) || defined(__wasi__) ||                        \
+-      _LIBCPP_HAS_MUSL_LIBC || defined(__OpenBSD__) || defined(__LLVM_LIBC__)
++      _LIBCPP_HAS_MUSL_LIBC || defined(__OpenBSD__) || defined(__redox__) || defined(__LLVM_LIBC__)
+ #    define _LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
+ #  endif
+ 
+diff --git a/libcxx/include/__cxx03/__config b/libcxx/include/__cxx03/__config
+index 9b88a49..78f8cc2 100644
+--- a/libcxx/include/__cxx03/__config
++++ b/libcxx/include/__cxx03/__config
+@@ -695,6 +695,7 @@ typedef __char32_t char32_t;
+         defined(__GNU__) ||                                                                                            \
+         defined(__APPLE__) ||                                                                                          \
+         defined(__MVS__) ||                                                                                            \
++        defined(__redox__) ||                                                                                          \
+         defined(_AIX) ||                                                                                               \
+         defined(__EMSCRIPTEN__)
+ // clang-format on
+diff --git a/libcxx/src/CMakeLists.txt b/libcxx/src/CMakeLists.txt
+index f59fe0e..9881ad2 100644
+--- a/libcxx/src/CMakeLists.txt
++++ b/libcxx/src/CMakeLists.txt
+@@ -1,5 +1,6 @@
+ # Get sources
+ set(LIBCXX_SOURCES
++  wchar_stubs_redox.cpp
+   algorithm.cpp
+   any.cpp
+   bind.cpp
+diff --git a/libcxx/src/locale.cpp b/libcxx/src/locale.cpp
+index da73586..aae3d0b 100644
+--- a/libcxx/src/locale.cpp
++++ b/libcxx/src/locale.cpp
+@@ -4517,7 +4517,7 @@ wstring __time_get_storage<wchar_t>::__analyze(char fmt, const ctype<wchar_t>& c
+   __locale::__strftime(buf, countof(buf), f, &t, __loc_);
+   wchar_t wbuf[100];
+   wchar_t* wbb   = wbuf;
+-  mbstate_t mb   = {0};
++  mbstate_t mb = {};
+   const char* bb = buf;
+   size_t j       = __locale::__mbsrtowcs(wbb, &bb, countof(wbuf), &mb, __loc_);
+   if (j == size_t(-1))
+@@ -4673,7 +4673,7 @@ void __time_get_storage<wchar_t>::init(const ctype<wchar_t>& ct) {
+   char buf[100];
+   wchar_t wbuf[100];
+   wchar_t* wbe;
+-  mbstate_t mb = {0};
++  mbstate_t mb = {};
+   // __weeks_
+   for (int i = 0; i < 7; ++i) {
+     t.tm_wday = i;
+@@ -4966,7 +4966,7 @@ void __time_put::__do_put(wchar_t* __wb, wchar_t*& __we, const tm* __tm, char __
+   char __nar[100];
+   char* __ne = __nar + 100;
+   __do_put(__nar, __ne, __tm, __fmt, __mod);
+-  mbstate_t mb     = {0};
++  mbstate_t mb = {};
+   const char* __nb = __nar;
+   size_t j         = __locale::__mbsrtowcs(__wb, &__nb, countof(__wb, __we), &mb, __loc_);
+   if (j == size_t(-1))
+@@ -5441,7 +5441,7 @@ void moneypunct_byname<wchar_t, false>::init(const char* nm) {
+     __thousands_sep_ = base::do_thousands_sep();
+   __grouping_ = lc->mon_grouping;
+   wchar_t wbuf[100];
+-  mbstate_t mb   = {0};
++  mbstate_t mb = {};
+   const char* bb = lc->currency_symbol;
+   size_t j       = __locale::__mbsrtowcs(wbuf, &bb, countof(wbuf), &mb, loc.get());
+   if (j == size_t(-1))
+@@ -5496,7 +5496,7 @@ void moneypunct_byname<wchar_t, true>::init(const char* nm) {
+     __thousands_sep_ = base::do_thousands_sep();
+   __grouping_ = lc->mon_grouping;
+   wchar_t wbuf[100];
+-  mbstate_t mb   = {0};
++  mbstate_t mb = {};
+   const char* bb = lc->int_curr_symbol;
+   size_t j       = __locale::__mbsrtowcs(wbuf, &bb, countof(wbuf), &mb, loc.get());
+   if (j == size_t(-1))
+diff --git a/libcxx/src/wchar_stubs_redox.cpp b/libcxx/src/wchar_stubs_redox.cpp
+new file mode 100644
+index 0000000..ab8e08f
+--- /dev/null
++++ b/libcxx/src/wchar_stubs_redox.cpp
+@@ -0,0 +1,90 @@
++      #ifdef __redox__
++      #include <wchar.h>
++      #include <wctype.h>
++      #include <stdlib.h>
++      #include <string.h>
++      #include <errno.h>
++      #include <locale.h>
++
++      extern "C" {
++
++      // Wide char functions missing from relibc
++      float wcstof(const wchar_t * __restrict__ ptr, wchar_t ** __restrict__ end) {
++        if (end) *end = (wchar_t*)ptr;
++        errno = ENOSYS;
++        return 0;
++      }
++      long double wcstold(const wchar_t * __restrict__ ptr, wchar_t ** __restrict__ end) {
++        if (end) *end = (wchar_t*)ptr;
++        errno = ENOSYS;
++        return 0;
++      }
++
++      // Locale-aware wide char classification stubs.
++      // Redox only has the "C" locale, so _l variants just call the base functions.
++      int iswspace_l(wint_t c, locale_t) { return iswspace(c); }
++      int iswprint_l(wint_t c, locale_t) { return iswprint(c); }
++      int iswcntrl_l(wint_t c, locale_t) { return iswcntrl(c); }
++      int iswupper_l(wint_t c, locale_t) { return iswupper(c); }
++      int iswlower_l(wint_t c, locale_t) { return iswlower(c); }
++      int iswalpha_l(wint_t c, locale_t) { return iswalpha(c); }
++      int iswblank_l(wint_t c, locale_t) { return iswblank(c); }
++      int iswdigit_l(wint_t c, locale_t) { return iswdigit(c); }
++      int iswpunct_l(wint_t c, locale_t) { return iswpunct(c); }
++      int iswxdigit_l(wint_t c, locale_t) { return iswxdigit(c); }
++      int iswctype_l(wint_t c, wctype_t t, locale_t) { return iswctype(c, t); }
++
++      // Locale-aware string/number conversion stubs
++      float strtof_l(const char *s, char **e, locale_t) { return strtof(s, e); }
++      double strtod_l(const char *s, char **e, locale_t) { return strtod(s, e); }
++      long double strtold_l(const char *s, char **e, locale_t) { return strtold(s, e); }
++      long long strtoll_l(const char *s, char **e, int b, locale_t) { return strtoll(s, e, b); }
++      unsigned long long strtoull_l(const char *s, char **e, int b, locale_t) { return strtoull(s, e, b); }
++
++      // Locale-aware wide char case conversion stubs
++      wint_t towupper_l(wint_t c, locale_t) { return towupper(c); }
++      wint_t towlower_l(wint_t c, locale_t) { return towlower(c); }
++
++      // Locale-aware wide string collation stubs
++      int wcscoll_l(const wchar_t *a, const wchar_t *b, locale_t) { return wcscoll(a, b); }
++      size_t wcsxfrm_l(wchar_t *d, const wchar_t *s, size_t n, locale_t) { return wcsxfrm(d, s, n); }
++
++      // Locale-aware time formatting stub
++      size_t strftime_l(char *s, size_t max, const char *fmt, const struct tm *tm, locale_t) {
++        return strftime(s, max, fmt, tm);
++      }
++
++      // Thread-local storage atexit handler (needed by LLD)
++      // In a full libc++abi, this registers destructors for thread_local objects.
++      // Stub: Redox doesn't have robust TLS cleanup yet.
++      int __cxa_thread_atexit(void (*)(void*), void*, void*) { return 0; }
++
++      // POSIX *at declarations live in the force-included compat header.
++      // relibc now provides the link symbols, so do not define wrappers here.
++
++      // Locale-aware printf/scanf stubs (ignore locale, use C locale)
++      #include <stdarg.h>
++      int snprintf_l(char *buf, size_t n, locale_t, const char *fmt, ...) {
++        va_list ap;
++        va_start(ap, fmt);
++        int r = vsnprintf(buf, n, fmt, ap);
++        va_end(ap);
++        return r;
++      }
++      int asprintf_l(char **ret, locale_t, const char *fmt, ...) {
++        va_list ap;
++        va_start(ap, fmt);
++        int r = vasprintf(ret, fmt, ap);
++        va_end(ap);
++        return r;
++      }
++      int sscanf_l(const char *s, locale_t, const char *fmt, ...) {
++        va_list ap;
++        va_start(ap, fmt);
++        int r = vsscanf(s, fmt, ap);
++        va_end(ap);
++        return r;
++      }
++
++      }
++      #endif
+diff --git a/libunwind/src/AddressSpace.hpp b/libunwind/src/AddressSpace.hpp
+index 5551c7d..9f0a611 100644
+--- a/libunwind/src/AddressSpace.hpp
++++ b/libunwind/src/AddressSpace.hpp
+@@ -94,6 +94,7 @@ namespace libunwind {
+ //   __eh_frame_hdr_start = SIZEOF(.eh_frame_hdr) > 0 ? ADDR(.eh_frame_hdr) : 0;
+ //   __eh_frame_hdr_end = SIZEOF(.eh_frame_hdr) > 0 ? . : 0;
+ 
++#if !defined(RUST_SGX)
+ extern char __eh_frame_start;
+ extern char __eh_frame_end;
+ 
+@@ -102,6 +103,15 @@ extern char __eh_frame_hdr_start;
+ extern char __eh_frame_hdr_end;
+ #endif
+ 
++#elif defined(RUST_SGX)
++extern "C" char IMAGE_BASE;
++extern "C" uint64_t EH_FRM_HDR_OFFSET;
++extern "C" uint64_t EH_FRM_HDR_LEN;
++extern "C" uint64_t EH_FRM_OFFSET;
++extern "C" uint64_t EH_FRM_LEN;
++#endif
++
++
+ #elif defined(_LIBUNWIND_ARM_EHABI) && defined(_LIBUNWIND_IS_BAREMETAL)
+ 
+ // When statically linked on bare-metal, the symbols for the EH table are looked
+@@ -487,6 +497,10 @@ static int findUnwindSectionsByPhdr(struct dl_phdr_info *pinfo,
+ #endif  // defined(_LIBUNWIND_USE_DL_ITERATE_PHDR)
+ 
+ 
++#if defined(RUST_SGX)
++extern "C" char IMAGE_BASE;
++#endif
++    
+ inline bool LocalAddressSpace::findUnwindSections(pint_t targetAddr,
+                                                   UnwindInfoSections &info) {
+ #ifdef __APPLE__
+@@ -520,6 +534,8 @@ inline bool LocalAddressSpace::findUnwindSections(pint_t targetAddr,
+ #elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL)
+   info.dso_base = 0;
+   // Bare metal is statically linked, so no need to ask the dynamic loader
++
++#if !defined(RUST_SGX)
+   info.dwarf_section_length = (size_t)(&__eh_frame_end - &__eh_frame_start);
+   info.dwarf_section =        (uintptr_t)(&__eh_frame_start);
+   _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: section %p length %p",
+@@ -530,6 +546,17 @@ inline bool LocalAddressSpace::findUnwindSections(pint_t targetAddr,
+   _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: index section %p length %p",
+                              (void *)info.dwarf_index_section, (void *)info.dwarf_index_section_length);
+ #endif
++
++#elif defined(RUST_SGX)
++  info.dwarf_section =        (uintptr_t)EH_FRM_OFFSET + (uintptr_t)(&IMAGE_BASE);
++  info.dwarf_section_length = (uintptr_t)EH_FRM_LEN;
++#if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
++  info.dwarf_index_section =        (uintptr_t)EH_FRM_HDR_OFFSET + (uintptr_t)(&IMAGE_BASE);
++  info.dwarf_index_section_length = (uintptr_t)EH_FRM_HDR_LEN;
++#endif
++
++#endif
++  
+   if (info.dwarf_section_length)
+     return true;
+ #elif defined(_LIBUNWIND_ARM_EHABI) && defined(_LIBUNWIND_IS_BAREMETAL)
+diff --git a/libunwind/src/CMakeLists.txt b/libunwind/src/CMakeLists.txt
+index 71663a2..ba4a778 100644
+--- a/libunwind/src/CMakeLists.txt
++++ b/libunwind/src/CMakeLists.txt
+@@ -1,5 +1,9 @@
+ # Get sources
+ 
++enable_language(C CXX ASM)
++
++set(CMAKE_POSITION_INDEPENDENT_CODE ON)
++
+ set(LIBUNWIND_CXX_SOURCES
+     libunwind.cpp
+     Unwind-EHABI.cpp
+@@ -18,14 +22,6 @@ set(LIBUNWIND_C_SOURCES
+     Unwind-sjlj.c
+     Unwind-wasm.c
+     )
+-set_source_files_properties(${LIBUNWIND_C_SOURCES}
+-                            PROPERTIES
+-                              # We need to set `-fexceptions` here so that key
+-                              # unwinding functions, like
+-                              # _UNWIND_RaiseException, are not marked as
+-                              # `nounwind`, which breaks LTO builds of
+-                              # libunwind.  See #56825 and #120657 for context.
+-                              COMPILE_FLAGS "-std=c99 -fexceptions")
+ 
+ set(LIBUNWIND_ASM_SOURCES
+     UnwindRegistersRestore.S
+@@ -65,6 +61,49 @@ if (MSVC_IDE)
+   source_group("Header Files" FILES ${LIBUNWIND_HEADERS})
+ endif()
+ 
++if (RUST_SGX)
++    # Compile Flags
++    add_definitions(-DRUST_SGX)
++    add_definitions(-D__NO_STRING_INLINES)
++    add_definitions(-D__NO_MATH_INLINES)
++    add_definitions(-D_LIBUNWIND_IS_BAREMETAL)
++    # Can't use add_definitions because CMake will reorder these arguments
++    list(APPEND LIBUNWIND_COMPILE_FLAGS -U_FORTIFY_SOURCE)
++    list(APPEND LIBUNWIND_COMPILE_FLAGS -D_FORTIFY_SOURCE=0)
++
++    list(APPEND LIBUNWIND_COMPILE_FLAGS -fno-stack-protector)
++    list(APPEND LIBUNWIND_COMPILE_FLAGS -ffreestanding)
++    list(APPEND LIBUNWIND_COMPILE_FLAGS -fexceptions)
++    # Avoid too new relocation types being emitted, which might prevent linking
++    # on older platforms.
++    #
++    # See https://github.com/rust-lang/rust/issues/34978
++    if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
++        list(APPEND LIBUNWIND_COMPILE_FLAGS -Wa,-mrelax-relocations=no)
++    else()
++        list(APPEND LIBUNWIND_COMPILE_FLAGS)
++    endif()
++
++    # Sources
++    list(APPEND LIBUNWIND_HEADERS   UnwindRustSgx.h)
++    list(APPEND LIBUNWIND_C_SOURCES UnwindRustSgx.c)
++endif()
++
++
++set_source_files_properties(${LIBUNWIND_C_SOURCES}
++                            PROPERTIES
++                              # We need to set `-fexceptions` here so that key
++                              # unwinding functions, like
++                              # _UNWIND_RaiseException, are not marked as
++                              # `nounwind`, which breaks LTO builds of
++                              # libunwind.  See #56825 and #120657 for context.
++                              COMPILE_FLAGS "-std=c99 -fexceptions")
++
++# See add_asm_sources() in compiler-rt for explanation of this workaround.
++if((APPLE AND CMAKE_VERSION VERSION_LESS 3.19) OR (MINGW AND CMAKE_VERSION VERSION_LESS 3.17))
++  set_source_files_properties(${LIBUNWIND_ASM_SOURCES} PROPERTIES LANGUAGE C)
++endif()
++
+ set(LIBUNWIND_SOURCES
+     ${LIBUNWIND_CXX_SOURCES}
+     ${LIBUNWIND_C_SOURCES}
+@@ -75,11 +114,11 @@ if (NOT APPLE)
+   add_library_flags_if(LIBUNWIND_HAS_DL_LIB dl)
+ endif()
+ 
+-if (LIBUNWIND_ENABLE_THREADS AND NOT APPLE)
++if (LIBUNWIND_ENABLE_THREADS AND NOT APPLE AND (NOT RUST_SGX))
+     add_library_flags_if(LIBUNWIND_HAS_PTHREAD_LIB pthread)
+ endif()
+ 
+-if (LIBUNWIND_ENABLE_THREADS)
++if (LIBUNWIND_ENABLE_THREADS AND (NOT RUST_SGX))
+   add_compile_flags_if(LIBUNWIND_WEAK_PTHREAD_LIB -DLIBUNWIND_USE_WEAK_PTHREAD=1)
+ endif()
+ 
+diff --git a/libunwind/src/RWMutex.hpp b/libunwind/src/RWMutex.hpp
+index 344d356..65bd849 100644
+--- a/libunwind/src/RWMutex.hpp
++++ b/libunwind/src/RWMutex.hpp
+@@ -15,7 +15,7 @@
+ 
+ #if defined(_WIN32)
+ #include <windows.h>
+-#elif !defined(_LIBUNWIND_HAS_NO_THREADS)
++#elif !defined(_LIBUNWIND_HAS_NO_THREADS) && !defined(RUST_SGX)
+ #include <pthread.h>
+ #if defined(__ELF__) && defined(_LIBUNWIND_LINK_PTHREAD_LIB)
+ #pragma comment(lib, "pthread")
+diff --git a/libunwind/src/UnwindRustSgx.c b/libunwind/src/UnwindRustSgx.c
+new file mode 100644
+index 0000000..9be7c1b
+--- /dev/null
++++ b/libunwind/src/UnwindRustSgx.c
+@@ -0,0 +1,125 @@
++//===--------------------- UnwindRustSgx.c ----------------------------------===//
++//
++////                     The LLVM Compiler Infrastructure
++////
++//// This file is dual licensed under the MIT and the University of Illinois Open
++//// Source Licenses. See LICENSE.TXT for details.
++////
++////
++////===----------------------------------------------------------------------===//
++
++#define _GNU_SOURCE
++#include <link.h>
++
++#include <elf.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stddef.h>
++#include "UnwindRustSgx.h"
++
++#define max_log 256
++
++__attribute__((weak)) struct _IO_FILE *stderr  = (struct _IO_FILE *)-1;
++
++static int vwrite_err(const char *format, va_list ap)
++{
++    int len = 0;
++#ifndef NDEBUG
++    char s[max_log];
++    s[0]='\0';
++    len = vsnprintf(s, max_log, format, ap);
++    __rust_print_err((uint8_t *)s, len);
++#endif
++    return len;
++}
++
++static int write_err(const char *format, ...)
++{
++    int ret;
++    va_list args;
++        va_start(args, format);
++    ret = vwrite_err(format, args);
++    va_end(args);
++
++
++    return ret;
++}
++
++__attribute__((weak)) int fprintf (FILE *__restrict __stream,
++            const char *__restrict __format, ...)
++{
++
++    int ret;
++    if (__stream != stderr) {
++        write_err("Rust SGX Unwind supports only writing to stderr\n");
++        return -1;
++    } else {
++        va_list args;
++        ret = 0;
++        va_start(args, __format);
++        ret += vwrite_err(__format, args);
++        va_end(args);
++    }
++
++    return ret;
++}
++
++__attribute__((weak)) int fflush (FILE *__stream)
++{
++    // We do not need to do anything here.
++    return 0;
++}
++
++__attribute__((weak)) void __assert_fail(const char * assertion,
++                                       const char * file,
++                           unsigned int line,
++                           const char * function)
++{
++    write_err("%s:%d %s %s\n", file, line, function, assertion);
++    abort();
++}
++
++// We do not report stack over flow detected.
++// Calling write_err uses more stack due to the way we have implemented it.
++// With possible enabling of stack probes, we should not
++// get into __stack_chk_fail() at all.
++__attribute__((weak))  void __stack_chk_fail() {
++    abort();
++}
++
++/*
++ * Below are defined for all executibles compiled for
++ * x86_64-fortanix-unknown-sgx rust target.
++ * Ref: rust/src/libstd/sys/sgx/abi/entry.S
++ */
++
++struct libwu_rs_alloc_meta {
++    size_t alloc_size;
++    // Should we put a signatre guard before ptr for oob access?
++    unsigned char ptr[0];
++};
++
++#define META_FROM_PTR(__PTR) (struct libwu_rs_alloc_meta *) \
++    ((unsigned char *)__PTR - offsetof(struct libwu_rs_alloc_meta, ptr))
++
++void *libuw_malloc(size_t size)
++{
++    struct libwu_rs_alloc_meta *meta;
++    size_t alloc_size = size + sizeof(struct libwu_rs_alloc_meta);
++    meta = (void *)__rust_c_alloc(alloc_size, sizeof(size_t));
++    if (!meta) {
++        return NULL;
++    }
++    meta->alloc_size = alloc_size;
++    return (void *)meta->ptr;
++}
++
++void libuw_free(void *p)
++{
++    struct libwu_rs_alloc_meta *meta;
++    if (!p) {
++        return;
++    }
++    meta = META_FROM_PTR(p);
++    __rust_c_dealloc((unsigned char *)meta, meta->alloc_size, sizeof(size_t));
++}
+diff --git a/libunwind/src/UnwindRustSgx.h b/libunwind/src/UnwindRustSgx.h
+new file mode 100644
+index 0000000..8155b8e
+--- /dev/null
++++ b/libunwind/src/UnwindRustSgx.h
+@@ -0,0 +1,84 @@
++//===--------------------- UnwindRustSgx.h ----------------------------------===//
++//
++////                     The LLVM Compiler Infrastructure
++////
++//// This file is dual licensed under the MIT and the University of Illinois Open
++//// Source Licenses. See LICENSE.TXT for details.
++////
++////
++////===----------------------------------------------------------------------===//
++
++#if !defined(UNWIND_RUST_SGX_H)
++#define UNWIND_RUST_SGX_H
++
++#ifdef RUST_SGX
++
++#undef _GNU_SOURCE
++#define _GNU_SOURCE
++#include <link.h>
++#include <stdarg.h>
++#include <string.h>
++#include <stdint.h>
++
++// We have to use RWLock from rust repo, it is defined in:
++// src/libstd/sys/sgx/rwlock.rs.
++// rwlock.rs has a compile time check to ensure the size and alignment matches
++// the Rust definition.
++typedef struct {
++  void *opaque;
++} RWLock;
++
++#define RWLOCK_INIT                                                            \
++  { (void *)0 }
++
++// These are the functions exposed by SGX-Rust.
++// The rust changes are available at:
++#ifdef __cplusplus
++extern "C"  {
++#endif
++    int __rust_rwlock_rdlock(RWLock *rwlock);
++    int __rust_rwlock_wrlock(RWLock *rwlock);
++    int __rust_rwlock_unlock(RWLock *rwlock);
++    unsigned char *__rust_c_alloc(size_t, size_t);
++    void __rust_c_dealloc(unsigned char *, size_t, size_t);
++    __attribute__((noreturn)) void __rust_abort(void);
++    unsigned char *__rust_encl_address(size_t);
++
++#ifndef NDEBUG
++    void __rust_print_err(uint8_t *m, int s);
++#endif
++
++#ifdef __cplusplus
++}
++#endif
++
++#define abort __rust_abort
++
++#undef pthread_rwlock_t
++#undef pthread_rwlock_rdlock
++#undef pthread_rwlock_wrlock
++#undef pthread_rwlock_unlock
++#undef PTHREAD_RWLOCK_INITIALIZER
++
++#define pthread_rwlock_t RWLock
++#define pthread_rwlock_rdlock __rust_rwlock_rdlock
++#define pthread_rwlock_wrlock __rust_rwlock_wrlock
++#define pthread_rwlock_unlock __rust_rwlock_unlock
++#define PTHREAD_RWLOCK_INITIALIZER RWLOCK_INIT
++
++#define malloc libuw_malloc
++#define free libuw_free
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++void *libuw_malloc(size_t size);
++void libuw_free(void *p);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif
++#endif
+diff --git a/libunwind/src/config.h b/libunwind/src/config.h
+index deb5a4d..5337be4 100644
+--- a/libunwind/src/config.h
++++ b/libunwind/src/config.h
+@@ -20,6 +20,10 @@
+ 
+ #include <__libunwind_config.h>
+ 
++#ifdef RUST_SGX
++#include "UnwindRustSgx.h"
++#endif
++
+ // Platform specific configuration defines.
+ #ifdef __APPLE__
+   #if defined(FOR_DYLD)
+diff --git a/wchar_compat.h b/wchar_compat.h
+new file mode 100644
+index 0000000..79f560a
+--- /dev/null
++++ b/wchar_compat.h
+@@ -0,0 +1,59 @@
++#ifndef REDOX_WCHAR_COMPAT_H
++#define REDOX_WCHAR_COMPAT_H
++
++#if defined(__redox__) && defined(__cplusplus)
++#include <stddef.h>
++#include <bits/locale-t.h>
++#include <wctype.h>
++
++extern "C" {
++
++/* Wide char functions missing from relibc */
++float wcstof(const wchar_t * __restrict__ ptr, wchar_t ** __restrict__ end);
++long double wcstold(const wchar_t * __restrict__ ptr, wchar_t ** __restrict__ end);
++
++/* Locale-aware wide char classification (relibc only has C locale) */
++int iswspace_l(wint_t, locale_t);
++int iswprint_l(wint_t, locale_t);
++int iswcntrl_l(wint_t, locale_t);
++int iswupper_l(wint_t, locale_t);
++int iswlower_l(wint_t, locale_t);
++int iswalpha_l(wint_t, locale_t);
++int iswblank_l(wint_t, locale_t);
++int iswdigit_l(wint_t, locale_t);
++int iswpunct_l(wint_t, locale_t);
++int iswxdigit_l(wint_t, locale_t);
++int iswctype_l(wint_t, wctype_t, locale_t);
++
++/* Locale-aware conversions */
++float strtof_l(const char *, char **, locale_t);
++double strtod_l(const char *, char **, locale_t);
++long double strtold_l(const char *, char **, locale_t);
++long long strtoll_l(const char *, char **, int, locale_t);
++unsigned long long strtoull_l(const char *, char **, int, locale_t);
++
++/* Locale-aware wide char case conversion */
++wint_t towupper_l(wint_t, locale_t);
++wint_t towlower_l(wint_t, locale_t);
++
++/* Locale-aware wide string collation */
++int wcscoll_l(const wchar_t *, const wchar_t *, locale_t);
++size_t wcsxfrm_l(wchar_t *, const wchar_t *, size_t, locale_t);
++
++/* Locale-aware time formatting */
++size_t strftime_l(char *, size_t, const char *, const struct tm *, locale_t);
++
++/* Locale-aware snprintf/sscanf (used by bsd_locale_fallbacks.h) */
++int snprintf_l(char *, size_t, locale_t, const char *, ...);
++int asprintf_l(char **, locale_t, const char *, ...);
++int sscanf_l(const char *, locale_t, const char *, ...);
++
++/* POSIX *at functions (stubs for filesystem support) */
++struct timespec;
++int openat(int, const char *, int, ...);
++int unlinkat(int, const char *, int);
++int utimensat(int, const char *, const struct timespec[2], int);
++
++}
++#endif /* __redox__ && __cplusplus */
++#endif /* REDOX_WCHAR_COMPAT_H */

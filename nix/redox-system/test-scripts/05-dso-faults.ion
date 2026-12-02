@@ -1,0 +1,13 @@
+# ── Embedded relibc copies: fatal faults and one heap ─────────────
+# dso-fault-test mirrors the self-hosted rustc layout: a dynamically
+# linked executable plus a shared object that statically embeds relibc
+# (like librustc_driver.so). Each case runs in a child process; the
+# runner prints its own FUNC_TEST lines and kills a child that is still
+# running after 10 s, so a fault loop fails instead of hanging the suite.
+
+echo "--- dso-fault-test ---"
+if exists -f /nix/system/profile/bin/dso-fault-test
+    /nix/system/profile/bin/dso-fault-test
+else
+    echo "FUNC_TEST:dso-fault-test:SKIP:not installed"
+end

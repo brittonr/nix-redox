@@ -117,6 +117,8 @@ let
     redox-diffutils = self'.packages.redox-diffutils or null;
     redox-sed = self'.packages.redox-sed or null;
     redox-patch = self'.packages.redox-patch or null;
+    redox-nasm = self'.packages.redox-nasm or null;
+    redox-cbindgen = self'.packages.redox-cbindgen or null;
     strace-redox = self'.packages.strace-redox or null;
 
     # Self-hosting: LLVM + Rust toolchain
@@ -128,6 +130,7 @@ let
     lld-wrapper = self'.packages.lld-wrapper or null;
     proc-dump = self'.packages.proc-dump or null;
     waitpid-stress = self'.packages.waitpid-stress or null;
+    dso-fault-test = self'.packages.dso-fault-test or null;
   };
 
   # Pre-built system configurations using profiles
@@ -425,16 +428,19 @@ let
     channelCache = channelUpdateCache;
   };
 
-  # snix source bundle for self-compile test
+  # snix self-compile recipes; the guest prepares the sources (native-sources/)
   snixSourceBundle = import ../pkgs/infrastructure/snix-source-bundle.nix {
     inherit pkgs;
     snix-redox-src = ../../snix-redox;
+    seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
+    sourcePins = nativeSourcePins;
   };
 
   # ripgrep source bundle for flake-build-ripgrep test
   ripgrepSourceBundle = import ../pkgs/infrastructure/ripgrep-source-bundle.nix {
     inherit pkgs;
     ripgrep-src = inputs.ripgrep-src;
+    seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
   };
 
   # test flake bundle for `snix build .#hello` VM test
@@ -445,29 +451,27 @@ let
   # cc-dep and workspace test bundles for complex build VM tests
   ccDepTestBundle = import ../pkgs/infrastructure/cc-dep-test-bundle.nix {
     inherit pkgs;
+    seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
   };
   workspaceTestBundle = import ../pkgs/infrastructure/workspace-test-bundle.nix {
     inherit pkgs;
+    seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
   };
 
+  # Upstream pins for guest-side source preparation (native-sources/).
+  nativeSourcePins = import ../pkgs/infrastructure/native-sources/pins.nix {
+    lock = builtins.fromJSON (builtins.readFile ../../flake.lock);
+    inherit (sharedEnv.config) rustNightlyDate;
+  };
+  # QEMU user-mode NIC for guests that fetch pinned sources. The runner's
+  # --source-mirror replaces REDOX_NETDEV with a restricted network that
+  # reaches only a local mirror.
+  guestSourceNetArgs = "-netdev \${REDOX_NETDEV:-user,id=net0} -device e1000,netdev=net0";
+
   nativeKernelRebuildBundle = import ../pkgs/infrastructure/native-kernel-rebuild-bundle.nix {
-    inherit
-      pkgs
-      lib
-      craneLib
-      rustToolchain
-      sysrootVendor
-      redoxTarget
-      ;
-    inherit (redoxLib) vendor;
-    inherit (inputs)
-      kernel-src
-      kernel-fdt-src
-      redox-path-src
-      fdt-src
-      bootloader-src
-      uefi-src
-      ;
+    inherit pkgs lib redoxTarget;
+    seedPackages = systems.self-hosting.nativeBuildSeed.seedPackages;
+    sourcePins = nativeSourcePins;
   };
 
   nativeSystemBundle = modularPkgs.infrastructure.mkNativeSystemSourceBundle (
@@ -475,13 +479,45 @@ let
     // {
       inherit nativeKernelRebuildBundle;
       nixpkgsLib = inputs.nixpkgs.outPath + "/lib";
-      bootstrap = modularPkgs.infrastructure.bootstrap;
-      base = self'.packages.basePerCrate;
-      ion = self'.packages.ion;
-      inherit (modularPkgs.userspace) redoxfsTarget netutils;
-      userutils = self'.packages.userutils;
     }
   );
+
+  nativeSeedSystem = mkSystem {
+    modules = [
+      (
+        args:
+        let
+          seed = import ../redox-system/profiles/self-hosting.nix args;
+        in
+        seed
+        // {
+          "/boot" = seed."/boot" // {
+            diskSizeMB = 16384;
+          };
+          "/snix" = (seed."/snix" or { }) // {
+            systemSource = "/usr/src/nix-redox/build.nix";
+          };
+          "/filesystem" = (seed."/filesystem" or { }) // {
+            extraPaths = (seed."/filesystem".extraPaths or [ ]) ++ [
+              {
+                source = nativeSystemBundle;
+                target = "usr/src/nix-redox";
+              }
+              {
+                source = nativeKernelRebuildBundle;
+                target = "usr/src/native-kernel-rebuild";
+              }
+              {
+                source = snixSourceBundle;
+                target = "usr/src/snix-redox";
+              }
+            ];
+          };
+        }
+      )
+    ];
+    inherit extraPkgs;
+  };
 
   auditSnixSourceBundle = pkgs.writeShellScriptBin "audit-snix-source-bundle" ''
         set -euo pipefail
@@ -492,11 +528,13 @@ let
         echo "[audit-snix-source-bundle] bundle=$bundle"
         ${pkgs.python3}/bin/python3 - "$bundle" <<'PY'
     from pathlib import Path
+    import json
     import sys
     import tomllib
 
     bundle = Path(sys.argv[1])
-    manifest_path = bundle / "Cargo.toml"
+    crate = Path("sources/snix-redox")
+    manifest_path = bundle / crate / "Cargo.toml"
     if not manifest_path.is_file():
         print(f"[audit-snix-source-bundle] missing manifest: {manifest_path}", file=sys.stderr)
         sys.exit(1)
@@ -513,10 +551,35 @@ let
             missing.append(rel)
 
 
-    for rel in ("build.nix", "build-snix.sh", ".cargo/config.toml"):
+    for rel in (
+        "build.nix",
+        "build-snix.sh",
+        "stage0-tools.nix",
+        "sources/default.nix",
+        "sources/guest.nix",
+        "sources/cargo-vendor.nix",
+        "sources/snix-upstream.patch",
+        "sources/snix-redox-cargo.patch",
+        "sources/snix-protos/Cargo.toml",
+        "sources/snix-protos/Cargo.lock",
+        "sources/snix-protos/src/main.rs",
+        "sources/pins.json",
+        f"{crate}/Cargo.lock",
+    ):
         expect(rel)
-    for rel in ("vendor", "vendor/source-registry-0", "vendor/source-git-0"):
+    for rel in (f"{crate}/src", f"{crate}/vendor-patches"):
         expect(rel, "dir")
+    # The guest prepares the upstream crates, descriptor sets and vendor
+    # directory itself; host-prepared copies must not reappear.
+    for rel in ("vendor", "upstream", ".cargo", f"{crate}/vendor", f"{crate}/upstream"):
+        checked.append(rel)
+        if (bundle / rel).exists():
+            missing.append(f"{rel} (host-prepared tree present)")
+    for path in bundle.rglob("*.bin"):
+        missing.append(f"{path.relative_to(bundle)} (host-prepared descriptor set present)")
+    pins_path = bundle / "sources/pins.json"
+    if pins_path.is_file() and "snix" not in json.loads(pins_path.read_text()):
+        missing.append("sources/pins.json has no snix pin")
 
     manifest = tomllib.loads(manifest_path.read_text())
     bins = manifest.get("bin", [])
@@ -527,14 +590,7 @@ let
 
     snix_bin_path = snix_bin.get("path")
     if snix_bin_path:
-        expect(snix_bin_path)
-
-    for rel in (
-        "upstream/castore/protos/snix.castore.v1.bin",
-        "upstream/store/protos/snix.store.v1.bin",
-        "upstream/build/protos/snix.build.v1.bin",
-    ):
-        expect(rel)
+        expect(f"{crate}/{snix_bin_path}")
 
     if missing:
         print("[audit-snix-source-bundle] missing paths:", file=sys.stderr)
@@ -549,7 +605,7 @@ let
             continue
         rel = entry.get("path")
         if rel:
-            status = "present" if (bundle / rel).exists() else "not bundled"
+            status = "present" if (bundle / crate / rel).exists() else "not bundled"
             print(f"  skipped bin {entry.get('name', '<unnamed>')}: {rel} ({status})")
     PY
   '';
@@ -587,28 +643,61 @@ let
 
     expect("bundle-manifest.json")
     expect("run-native-kernel-rebuild-test.sh")
-    expect("rust-src/library/core/src/lib.rs")
     for rel in (
-        "kernel/Cargo.toml",
-        "kernel/Cargo.lock",
+        "stage0-tools.nix",
         "kernel/build.nix",
         "kernel/build-redox-kernel.sh",
-        "kernel/.cargo/config.toml",
-        "kernel/targets/x86_64-unknown-kernel.json",
-        "bootloader/Cargo.toml",
-        "bootloader/Cargo.lock",
         "bootloader/build.nix",
         "bootloader/build-redox-bootloader.sh",
-        "bootloader/.cargo/config.toml",
+        "sources/default.nix",
+        "sources/cargo-vendor.nix",
+        "sources/kernel.patch",
+        "sources/guest.nix",
+        "sources/bootloader.patch",
+        "sources/rust-src-Cargo.lock",
+        "sources/initfs-tools.patch",
+        "sources/initfs-tools-workspace.toml",
+        "sources/initfs-tools-Cargo.lock",
+        "sources/base.patch",
+        "sources/acpi.patch",
+        "sources/bootstrap.patch",
+        "sources/bootstrap-Cargo.lock",
+        "sources/ion.patch",
+        "sources/ion-Cargo.lock",
+        "sources/redoxfs.patch",
+        "sources/netutils.patch",
+        "sources/relibc.patch",
+        "sources/llvm-runtimes.patch",
+        "sources/ninja.patch",
+        "sources/pins.json",
     ):
         expect(rel)
-    for rel in ("kernel/vendor", "bootloader/vendor"):
-        expect(rel, "dir")
+    # The guest prepares sources itself; host-prepared trees must not reappear.
+    for rel in ("rust-src", "kernel/vendor", "kernel/src", "bootloader/vendor", "bootloader/src"):
+        checked.append(rel)
+        if (bundle / rel).exists():
+            missing.append(f"{rel} (host-prepared tree present)")
+    pins = json.loads((bundle / "sources/pins.json").read_text()) if (bundle / "sources/pins.json").is_file() else {}
+    for pin in ("bootloader", "kernel", "base", "relibc", "redox-log", "orbclient", "redox-scheme", "openlibm", "dlmalloc-rs", "ion", "redoxfs", "netutils", "userutils"):
+        checked.append(f"sources/pins.json:{pin}")
+        if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
+            missing.append(f"sources/pins.json:{pin} (no pinned revision)")
+    llvm = pins.get("llvm") if isinstance(pins.get("llvm"), dict) else {}
+    for part in ("libcxx", "libcxxabi", "libunwind"):
+        checked.append(f"sources/pins.json:llvm.{part}")
+        if not isinstance(llvm.get(part), dict) or "narHash" not in llvm[part]:
+            missing.append(f"sources/pins.json:llvm.{part} (no pinned release hash)")
+    checked.append("sources/pins.json:llvm.libc")
+    if not isinstance(llvm.get("libc"), dict) or not llvm["libc"].get("files"):
+        missing.append("sources/pins.json:llvm.libc (no pinned libc headers)")
+    checked.append("sources/pins.json:ninja")
+    if not isinstance(pins.get("ninja"), dict) or "narHash" not in pins["ninja"]:
+        missing.append("sources/pins.json:ninja (no pinned release hash)")
 
     required_manifest_paths = {
-        "kernel": ["build_file", "build_script", "guest_dir", "target", "vendor_dir"],
-        "bootloader": ["build_file", "build_script", "guest_dir", "target", "vendor_dir"],
-        "toolchain": ["rust_src_path", "guest_bins"],
+        "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],
+        "bootloader": ["build_file", "build_script", "guest_dir", "target", "patch"],
+        "toolchain": ["guest_bins"],
     }
     for section, keys in required_manifest_paths.items():
         section_value = manifest.get(section)
@@ -629,7 +718,7 @@ let
     print(f"[audit-native-kernel-rebuild-bundle] ok: checked {len(checked)} paths")
     print(f"  kernel target: {manifest['kernel']['target']}")
     print(f"  bootloader target: {manifest['bootloader']['target']}")
-    print(f"  rust src: {manifest['toolchain']['rust_src_path']}")
+    print(f"  sources: {manifest['sources']} pinned by {manifest['pins']}")
     PY
   '';
 
@@ -699,16 +788,53 @@ let
       exit $status
     '';
 
+  buildToolsTestFixtures = import ../pkgs/infrastructure/build-tools-test-fixtures.nix {
+    inherit pkgs;
+    inherit (inputs) kernel-src relibc-src;
+  };
+
+  # Bundles shared by every self-hosting proof image.
+  selfHostingTestExtraPkgs = extraPkgs // {
+    build-tools-test-fixtures = buildToolsTestFixtures;
+    snix-source-bundle = snixSourceBundle;
+    ripgrep-source-bundle = ripgrepSourceBundle;
+    test-flake-bundle = testFlakeBundle;
+    cc-dep-test-bundle = ccDepTestBundle;
+    workspace-test-bundle = workspaceTestBundle;
+    snix-second-build-marker = pkgs.runCommand "snix-second-build-marker" { } ''
+      mkdir -p $out
+      printf '%s\n' 1 > $out/marker
+    '';
+    snix-install-built-fixtures = pkgs.runCommand "snix-install-built-fixtures" { } ''
+      mkdir -p $out
+      cp ${pkgs.writeText "snix-install-built-packages.nix" (builtins.readFile ../redox-system/fixtures/snix-install-built-packages.nix)} $out/packages.nix
+      cp ${pkgs.writeText "snix-install-built-configuration.nix" (builtins.readFile ../redox-system/fixtures/snix-install-configuration.nix)} $out/configuration.nix
+    '';
+  };
+
+  # Focused guest build-tools parity & capability test
+  buildToolsTestSystem = mkSystem {
+    modules = [ ../redox-system/profiles/build-tools-test.nix ];
+    extraPkgs = extraPkgs // {
+      build-tools-test-fixtures = buildToolsTestFixtures;
+    };
+  };
+  buildToolsTestRaw = mkFunctionalTest {
+    diskImage = buildToolsTestSystem.diskImage;
+    inherit bootloader;
+    memoryMB = 8192;
+    cpus = 4;
+    defaultTimeout = 600;
+  };
+  buildToolsTest = wrapFunctionalTest {
+    base = buildToolsTestRaw;
+    label = "build-tools-test";
+  };
+
   # Self-hosting test: boots self-hosting image, tests cargo build
   selfHostingTestSystem = mkSystem {
     modules = [ ../redox-system/profiles/self-hosting-test.nix ];
-    extraPkgs = extraPkgs // {
-      snix-source-bundle = snixSourceBundle;
-      ripgrep-source-bundle = ripgrepSourceBundle;
-      test-flake-bundle = testFlakeBundle;
-      cc-dep-test-bundle = ccDepTestBundle;
-      workspace-test-bundle = workspaceTestBundle;
-    };
+    extraPkgs = selfHostingTestExtraPkgs;
   };
   selfHostingTestRaw = mkFunctionalTest {
     diskImage = selfHostingTestSystem.diskImage;
@@ -720,10 +846,34 @@ let
     # tests before that phase and rebuilds the whole system from source after
     # it; a 4h budget cut the 2026-10-26 run off inside source-rebuild.
     defaultTimeout = 21600;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   selfHostingTest = wrapFunctionalTest {
     base = selfHostingTestRaw;
     label = "self-hosting-test";
+    auditBundle = snixSourceBundle;
+  };
+
+  # Opt-in: installed guest-built Snix builds Snix again from source.
+  snixSecondBuildTestSystem = mkSystem {
+    modules = [ ../redox-system/profiles/snix-second-build-test.nix ];
+    extraPkgs = selfHostingTestExtraPkgs;
+  };
+  snixSecondBuildTestRaw = mkFunctionalTest {
+    diskImage = snixSecondBuildTestSystem.diskImage;
+    inherit bootloader;
+    memoryMB = 8192;
+    cpus = 4;
+    defaultTimeout = 25200;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
+  };
+  snixSecondBuildTest = wrapFunctionalTest {
+    base = snixSecondBuildTestRaw;
+    label = "snix-second-build-test";
     auditBundle = snixSourceBundle;
   };
 
@@ -743,6 +893,9 @@ let
     # after stderr progress stops; keep enough timeout to distinguish slow
     # completion from a real hang.
     defaultTimeout = 9000;
+    # The guest fetches the pinned Snix checkout and crates over SLiRP.
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   snixCompileTest = wrapFunctionalTest {
     base = snixCompileTestRaw;
@@ -766,12 +919,38 @@ let
     inherit bootloader;
     memoryMB = 8192;
     cpus = 4;
-    defaultTimeout = 600; # 4 sandbox builds, ~2 min each
+    # 4 sandbox builds, ~2 min each, after the guest assembles the Snix
+    # vendor directory over SLiRP for the proc-macro fixture.
+    defaultTimeout = 2400;
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   snixSandboxTest = wrapFunctionalTest {
     base = snixSandboxTestRaw;
     label = "snix-sandbox-test";
     auditBundle = snixSourceBundle;
+  };
+
+  snixInstallTestSystem = mkSystem {
+    modules = [ ../redox-system/profiles/snix-install-test.nix ];
+    extraPkgs = extraPkgs // {
+      snix-install-fixtures = pkgs.runCommand "snix-install-fixtures" { } ''
+        mkdir -p $out
+        cp ${pkgs.writeText "snix-install-packages.nix" (builtins.readFile ../redox-system/fixtures/snix-install-packages.nix)} $out/packages.nix
+        cp ${pkgs.writeText "snix-install-configuration.nix" (builtins.readFile ../redox-system/fixtures/snix-install-configuration.nix)} $out/configuration.nix
+      '';
+    };
+  };
+  snixInstallTestRaw = mkFunctionalTest {
+    diskImage = snixInstallTestSystem.diskImage;
+    inherit bootloader;
+    memoryMB = 4096;
+    cpus = 2;
+    defaultTimeout = 600;
+  };
+  snixInstallTest = wrapFunctionalTest {
+    base = snixInstallTestRaw;
+    label = "snix-install-test";
   };
 
   # Focused native kernel rebuild test — builds the kernel on a Redox guest
@@ -787,6 +966,9 @@ let
     memoryMB = 8192;
     cpus = 4;
     defaultTimeout = 3600;
+    # The guest fetches pinned bootloader sources and crates over SLiRP.
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC.
   };
   kernelRebuildTest = wrapFunctionalTest {
     base = kernelRebuildTestRaw;
@@ -815,9 +997,12 @@ let
     inherit bootloader;
     memoryMB = 8192;
     cpus = 4;
-    defaultTimeout = 14400;
+    # The guest also builds ion, redoxfs and base (~260 crates, one Cargo job).
+    defaultTimeout = 43200;
+    # The seed fetches pinned bootloader sources and crates over SLiRP.
+    qemuExtraArgs = guestSourceNetArgs;
+    defaultMode = "qemu"; # Cloud Hypervisor runs have no NIC; --ch still works for --resume-disk.
     nativeBootProof = {
-      redoxfs = modularPkgs.host.redoxfs;
       seedIdentities = {
         kernel = toString nativeBootProofArtifacts.kernel;
         bootloader = toString nativeBootProofArtifacts.bootloader;
@@ -1158,18 +1343,34 @@ in
 
     redox-self-hosting-test = selfHostingTestSystem.diskImage;
     self-hosting-test = selfHostingTest;
+    redox-build-tools-test = buildToolsTestSystem.diskImage;
+    build-tools-test = buildToolsTest;
 
     native-kernel-rebuild-bundle = nativeKernelRebuildBundle;
     redox-kernel-rebuild-test = kernelRebuildTestSystem.diskImage;
     kernel-rebuild-test = kernelRebuildTest;
     native-system-source-bundle = nativeSystemBundle;
     redox-native-rebuild-test = nativeRebuildTestSystem.diskImage;
+    redox-native-seed = nativeSeedSystem.diskImage;
     native-rebuild-test = nativeRebuildTest;
+    # `nix run .#native-source-mirror -- DIR`, then `--source-mirror DIR`.
+    native-source-mirror = import ../pkgs/infrastructure/native-source-mirror.nix {
+      inherit pkgs;
+      bundles = [
+        nativeKernelRebuildBundle
+        snixSourceBundle
+      ];
+    };
 
     redox-snix-compile-test = snixCompileTestSystem.diskImage;
     snix-compile-test = snixCompileTest;
 
     snix-sandbox-test = snixSandboxTest;
+    redox-snix-install-test = snixInstallTestSystem.diskImage;
+    snix-install-test = snixInstallTest;
+    snix-source-bundle = snixSourceBundle;
+    redox-snix-second-build-test = snixSecondBuildTestSystem.diskImage;
+    snix-second-build-test = snixSecondBuildTest;
 
     redox-parallel-build-test = parallelBuildTestSystem.diskImage;
     parallel-build-test = parallelBuildTest;

@@ -1,0 +1,194 @@
+Ion for Redox, applied to the pinned ion-src with nix/pkgs/userspace/ion-Cargo.lock
+as its Cargo.lock. Host (nix/pkgs/default.nix, ionPerCrate) and guest
+(native-sources/default.nix) builds apply this same patch.
+
+read: Pinned termion 4.0.5 (via liner f3fb3b7) enters raw mode by duplicating
+stdout with the selector "termios" before reading stdin. debug: is a TTY but
+does not provide that capability, so probe the same selector and keep liner
+for real terminals. Review again when liner, termion, libredox or libc change
+in the lock.
+
+Signaled children: pinned Ion turned every signal death except SIGPIPE into
+PipelineError::Interrupted, ending the script and re-raising the signal on the
+shell; background jobs reported exit 0. SIGINT, SIGTERM and SIGHUP keep the
+interrupt semantics; any other terminating signal is a failed command with
+status 128 + signo, as POSIX shells do.
+
+git_revision.txt: build.rs reads it instead of running `git rev-parse`.
+
+diff -r a/git_revision.txt b/git_revision.txt
+--- a/git_revision.txt
++++ b/git_revision.txt
+@@ -0,0 +1 @@
++nix-build
+diff -r a/src/lib/builtins/mod.rs b/src/lib/builtins/mod.rs
+--- a/src/lib/builtins/mod.rs
++++ b/src/lib/builtins/mod.rs
+@@ -633,6 +633,38 @@
+     fn completions(&mut self, _start: &str) -> Vec<String> { Vec::new() }
+ }
+ 
++// This is the capability boundary used by pinned termion 4.0.5 on Redox:
++// IntoRawMode first duplicates stdout with the selector "termios". Merely
++// being a TTY (as debug: is) does not guarantee that selector is supported.
++// Probe before liner can consume input, without changing terminal settings.
++fn read_line_editing_supported() -> io::Result<bool> {
++    #[cfg(target_os = "redox")]
++    {
++        // libredox 0.1.3 is already linked by termion. Its v1 calls return
++        // either a value or a negated errno, not libc's -1/errno convention.
++        extern "C" {
++            fn redox_dup_v1(fd: usize, selector: *const u8, len: usize) -> usize;
++            fn redox_close_v1(fd: usize) -> usize;
++        }
++        let selector = b"termios";
++        let fd = unsafe {
++            redox_dup_v1(nix::libc::STDOUT_FILENO as usize, selector.as_ptr(), selector.len())
++        };
++        if fd > usize::MAX - 4095 {
++            let errno = fd.wrapping_neg() as i32;
++            return match errno {
++                nix::libc::ENOSYS | nix::libc::ENOTTY | nix::libc::EOPNOTSUPP => Ok(false),
++                _ => Err(io::Error::from_raw_os_error(errno)),
++            };
++        }
++        let result = unsafe { redox_close_v1(fd) };
++        if result > usize::MAX - 4095 {
++            return Err(io::Error::from_raw_os_error(result.wrapping_neg() as i32));
++        }
++    }
++    Ok(true)
++}
++
+ #[builtin(
+     desc = "read a line of input into some variables",
+     man = "
+@@ -644,7 +676,18 @@
+ "
+ )]
+ pub fn read(args: &[types::Str], shell: &mut Shell<'_>) -> Status {
+-    if atty::is(atty::Stream::Stdin) {
++    if args.len() < 2 {
++        return Status::SUCCESS;
++    }
++    let line_editing = if atty::is(atty::Stream::Stdin) {
++        match read_line_editing_supported() {
++            Ok(supported) => supported,
++            Err(error) => return Status::error(format!("ion: read: {}", error)),
++        }
++    } else {
++        false
++    };
++    if line_editing {
+         let mut con = Context::new();
+         for arg in args.iter().skip(1) {
+             match con.read_line(Prompt::from(format!("{}=", arg.trim())), None, &mut EmptyCompleter)
+@@ -652,16 +695,25 @@
+                 Ok(buffer) => {
+                     shell.variables_mut().set(arg.as_ref(), buffer.trim());
+                 }
++                // No fallback after liner starts: input may already have been
++                // consumed. In particular, Ctrl-C and Ctrl-D remain failures.
+                 Err(_) => return Status::FALSE,
+             }
+         }
+     } else {
++        // Stdin's shared buffer preserves typeahead across builtin calls. Do
++        // not use a subprocess or a fresh BufReader that drops unread bytes.
+         let stdin = io::stdin();
+         let handle = stdin.lock();
+         let mut lines = handle.lines();
+         for arg in args.iter().skip(1) {
+-            if let Some(Ok(line)) = lines.next() {
+-                shell.variables_mut().set(arg.as_ref(), line.trim());
++            match lines.next() {
++                Some(Ok(line)) => shell.variables_mut().set(arg.as_ref(), line.trim()),
++                None => return Status::FALSE,
++                Some(Err(error)) if error.kind() == io::ErrorKind::Interrupted => {
++                    return Status::FALSE;
++                }
++                Some(Err(error)) => return Status::error(format!("ion: read: {}", error)),
+             }
+         }
+     }
+diff -r a/src/lib/shell/pipe_exec/job_control.rs b/src/lib/shell/pipe_exec/job_control.rs
+--- a/src/lib/shell/pipe_exec/job_control.rs
++++ b/src/lib/shell/pipe_exec/job_control.rs
+@@ -111,6 +111,22 @@
+     FirstErrorFound(Status),
+ }
+ 
++impl PipeErrorPropagation {
++    fn record(&mut self, status: Status) {
++        match self {
++            Self::LastCommand(_) => *self = Self::LastCommand(status),
++            Self::NoErrorYet(_) => {
++                *self = if status.is_failure() {
++                    Self::FirstErrorFound(status)
++                } else {
++                    Self::NoErrorYet(status)
++                };
++            }
++            Self::FirstErrorFound(_) => {}
++        }
++    }
++}
++
+ impl From<PipeErrorPropagation> for Status {
+     fn from(value: PipeErrorPropagation) -> Self {
+         match value {
+@@ -199,6 +215,9 @@
+                     break;
+                 }
+                 Ok(WaitStatus::Exited(_, status)) => exit_status = status,
++                Ok(WaitStatus::Signaled(_, signal, _)) => {
++                    exit_status = Status::from_signal(signal as u8).as_os_code()
++                }
+                 Ok(WaitStatus::Stopped(..)) => {
+                     if !fg_was_grabbed {
+                         if let Some(ref callback) = &background_event {
+@@ -293,32 +312,27 @@
+                     err => break Err(PipelineError::WaitPid(err)),
+                 },
+                 Ok(WaitStatus::Exited(_, status)) => {
+-                    let status = Status::from_exit_code(status);
+-                    match exit_status {
+-                        PipeErrorPropagation::LastCommand(_) => {
+-                            exit_status = PipeErrorPropagation::LastCommand(status.into())
+-                        }
+-                        PipeErrorPropagation::NoErrorYet(_) => {
+-                            exit_status = if status.is_failure() {
+-                                PipeErrorPropagation::FirstErrorFound(status)
+-                            } else {
+-                                PipeErrorPropagation::NoErrorYet(status)
+-                            };
+-                        }
+-                        PipeErrorPropagation::FirstErrorFound(_) => {}
+-                    }
++                    exit_status.record(Status::from_exit_code(status))
+                 }
+                 Ok(WaitStatus::Signaled(pid, signal, core_dumped)) => {
+                     if signal == signal::Signal::SIGPIPE {
+-                    } else if core_dumped {
+-                        signaled = Some(PipelineError::CoreDump(pid));
+-                    } else {
++                    } else if matches!(signal, Signal::SIGINT | Signal::SIGTERM | Signal::SIGHUP) {
+                         if signal == Signal::SIGINT {
+                             let _ = signal::kill(pid, signal);
+                         } else {
+                             let _ = self.handle_signal(signal);
+                         }
+                         signaled = Some(PipelineError::Interrupted(pid, signal));
++                    } else {
++                        // The command died (fault, abort, SIGKILL); the shell
++                        // was not interrupted. Report it and keep running.
++                        eprintln!(
++                            "ion: process ({}) ended by signal {}{}",
++                            pid,
++                            signal,
++                            if core_dumped { " (core dumped)" } else { "" }
++                        );
++                        exit_status.record(Status::from_signal(signal as u8));
+                     }
+                 }
+                 Ok(WaitStatus::Stopped(pid, signal)) => {

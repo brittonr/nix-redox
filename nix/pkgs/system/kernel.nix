@@ -32,7 +32,13 @@ let
   patchedSrc = pkgs.stdenv.mkDerivation {
     name = "kernel-src-patched";
     src = kernel-src;
-    patches = [ ../patches/patch-kernel-hpet-clock.patch ];
+    patches = [
+      ../patches/patch-kernel-hpet-clock.patch
+      # Context-switch lock spins must acknowledge TLB shootdowns (SMP freeze).
+      ../patches/patch-kernel-write-arc-tlb-shootdown.patch
+      # fmap(MAP_FIXED) over a grant borrowed from the held source (exec freeze).
+      ../patches/patch-kernel-fmap-fixed-borrow-deadlock.patch
+    ];
 
     phases = [
       "unpackPhase"

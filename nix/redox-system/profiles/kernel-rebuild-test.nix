@@ -57,6 +57,14 @@ selfHosting
       );
   };
 
+  # The recipes fetch pinned sources and crates over QEMU's user-mode network.
+  "/networking" = (selfHosting."/networking" or { }) // {
+    enable = true;
+    mode = "auto";
+    dns = [ "10.0.2.3" ];
+    defaultRouter = "10.0.2.2";
+  };
+
   "/virtualisation" = (selfHosting."/virtualisation" or { }) // {
     memorySize = 8192;
     cpus = 4;

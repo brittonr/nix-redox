@@ -55,6 +55,7 @@ let
     TAIL_PID=""
     MONITOR_PID=""
     SERIAL_PID=""
+    MIRROR_PID=""
     RUN_START_MS=$(ms_now)
     cleanup() {
       TEST_EXIT_STATUS=$?
@@ -76,6 +77,10 @@ let
       if [ -n "''${SERIAL_PID:-}" ]; then
         kill "$SERIAL_PID" 2>/dev/null || true
         wait "$SERIAL_PID" 2>/dev/null || true
+      fi
+      if [ -n "''${MIRROR_PID:-}" ]; then
+        kill "$MIRROR_PID" 2>/dev/null || true
+        wait "$MIRROR_PID" 2>/dev/null || true
       fi
       {
         echo "test_exit_status=$TEST_EXIT_STATUS"
@@ -112,6 +117,24 @@ let
     RESULT_LOG="$SERIAL_LOG"
     touch "$SERIAL_LOG"
 
+    # A busy host swaps a mostly idle guest out mid-run, and the guest's next
+    # step then crawls past its timeout. MemoryLow keeps the guest's working
+    # set resident; it only protects anything when the host's user slices grant
+    # protection (britton-desktop sets MemoryLow on them). The VM runs in its
+    # own redoxvm.slice directly under the user manager: inside app.slice its
+    # claim would be shared with every other user process (memory_recursiveprot
+    # splits unclaimed protection by usage). The name has no dash because
+    # systemd nests "a-b.slice" inside "a.slice".
+    # systemd-run --scope execs the VMM, so VM_PID stays the VMM's PID.
+    VM_SCOPE=()
+    VM_MEMORY_LOW=''${REDOX_VM_MEMORY_LOW:-3G}
+    if command -v systemd-run >/dev/null &&
+      systemctl --user set-property --runtime redoxvm.slice "MemoryLow=$VM_MEMORY_LOW" 2>/dev/null; then
+      VM_SCOPE=(systemd-run --user --scope --quiet --slice=redoxvm.slice -p "MemoryLow=$VM_MEMORY_LOW")
+    else
+      VM_MEMORY_LOW=
+    fi
+
     record_vm_execution() {
       # argv.nul is lossless; command.sh retains the exact readable invocation.
       printf '%s\0' "''${VM_COMMAND[@]}" > "$ARTIFACT_DIR/argv.nul"
@@ -131,6 +154,7 @@ let
         echo "guest_image=$GUEST_IMAGE_SOURCE"
         echo "firmware=$FIRMWARE_SOURCE"
         echo "bootloader=$BOOTLOADER_SOURCE"
+        echo "memory_low=$VM_MEMORY_LOW"
       } > "$ARTIFACT_DIR/machine.env"
       ${pkgs.coreutils}/bin/sha256sum "$GUEST_IMAGE_SOURCE" "$FIRMWARE_SOURCE" \
         ''${BOOTLOADER_SOURCE:+"$BOOTLOADER_SOURCE"} > "$ARTIFACT_DIR/identities.sha256"
@@ -329,7 +353,7 @@ let
         -device isa-debug-exit,iobase=0xf4,iosize=0x04
         -bios "$OVMF"
         ${lib.optionalString (!diskOnly) "-kernel ${bootloader}/boot/EFI/BOOT/BOOTX64.EFI"}
-        -drive file="$IMAGE",format=raw,if=none,id=disk0
+        -drive file="$IMAGE",format=raw,if=none,id=disk0${lib.optionalString diskOnly ",cache=writethrough"}
         -device virtio-blk-pci,drive=disk0
         -display none
         -vga none
@@ -337,7 +361,7 @@ let
         "''${QEMU_EXTRA_ARGS[@]}"
       )
       record_vm_execution || exit $?
-      "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
+      "''${VM_SCOPE[@]}" "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
       VM_PID=$!
       ${lib.optionalString shellProbe ''
         mkfifo "$WORK_DIR/serial-input"
@@ -376,7 +400,7 @@ let
         ${extraArgs}
       )
       record_vm_execution || exit $?
-      "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
+      "''${VM_SCOPE[@]}" "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
       VM_PID=$!
     '';
 
@@ -426,7 +450,7 @@ in
       extraPolling ? "",
       customReport ? null,
       # Three firmware boots on the same mutable disk; null keeps ordinary tests unchanged.
-      # { redoxfs; seedIdentities = { bootloader; kernel; initfs; }; }
+      # { seedIdentities = { bootloader; kernel; initfs; }; }
       nativeBootProof ? null,
       # Minimum timeout floor for QEMU TCG fallback (no KVM).
       # Pulled from virtualisation.chMinTimeout when available.
@@ -447,6 +471,7 @@ in
       VERBOSE=0
       TEST_FILTER=""
       STOP_AFTER_SCRIPT=""
+      ${lib.optionalString (nativeBootProof != null) ''RESUME_DISK=""''}
 
       usage() {
         echo "Usage: ${name} [OPTIONS]"
@@ -460,6 +485,11 @@ in
         echo "  --cpus N       Override vCPUs (TCG default: ${toString tcgCpus}; native: ${toString cpus})"
         echo "  --artifacts DIR Retain serial/VMM logs, command, identities and results"
         echo "  --timeout SEC  Set timeout (default: ${toString defaultTimeout}, env: ${timeoutEnvVar})"
+        ${lib.optionalString (
+          nativeBootProof != null
+        ) ''echo "  --resume-disk IMG Start boot 0 from a copy of a stopped seed-phase proof disk"''}
+        echo "  --source-mirror DIR"
+        echo "                 Serve DIR as the guest's only upstream (QEMU, no internet)"
         echo "  --filter PAT   Only report tests matching pattern (substring match)"
         echo "  --stop-after-script NAME"
         echo "                 Stop after script banner NAME completes"
@@ -477,6 +507,15 @@ in
             [ $# -ge 2 ] || { echo "ERROR: --artifacts requires a directory" >&2; exit 2; }
             REDOX_VM_ARTIFACTS_DIR="$2"; shift 2 ;;
           --timeout) TIMEOUT="$2"; shift 2 ;;
+          ${lib.optionalString (nativeBootProof != null) ''
+            --resume-disk)
+              [ $# -ge 2 ] || { echo "ERROR: --resume-disk requires an image" >&2; exit 2; }
+              RESUME_DISK="$2"; shift 2 ;;
+          ''}
+          --source-mirror)
+            [ $# -ge 2 ] || { echo "ERROR: --source-mirror requires a directory" >&2; exit 2; }
+            [ -f "$2/redox-source-mirror" ] || { echo "ERROR: $2 is not a source mirror (no redox-source-mirror marker)" >&2; exit 2; }
+            SOURCE_MIRROR=$(realpath -- "$2"); shift 2 ;;
           --filter)  TEST_FILTER="$2"; shift 2 ;;
           --stop-after-script) STOP_AFTER_SCRIPT="$2"; shift 2 ;;
           --verbose) VERBOSE=1; shift ;;
@@ -495,7 +534,19 @@ in
       # === Setup ===
       IMAGE="$WORK_DIR/redox.img"
       GUEST_IMAGE_SOURCE=${diskImage}/redox.img
-      cp ${lib.optionalString (nativeBootProof != null) "--sparse=always"} ${diskImage}/redox.img "$IMAGE"
+      ${lib.optionalString (nativeBootProof != null) ''
+        if [ -n "$RESUME_DISK" ]; then
+          if [ ! -f "$RESUME_DISK" ] || [ "$(stat -c %s -- "$RESUME_DISK")" != "$(stat -c %s -- "$GUEST_IMAGE_SOURCE")" ]; then
+            echo "ERROR: Resume disk must be a regular image matching the seed disk size" >&2
+            exit 2
+          fi
+          GUEST_IMAGE_SOURCE=$(realpath -- "$RESUME_DISK") || exit 2
+          echo "  Resuming from a copy of $GUEST_IMAGE_SOURCE"
+        fi
+      ''}
+      cp ${
+        lib.optionalString (nativeBootProof != null) "--sparse=always --reflink=auto"
+      } -- "$GUEST_IMAGE_SOURCE" "$IMAGE" || exit 1
       chmod +w "$IMAGE"
 
       echo ""
@@ -505,6 +556,21 @@ in
       echo "  Timeout: ''${TIMEOUT}s"
       echo "  Image:   $(du -h "$IMAGE" | cut -f1)"
       echo ""
+      # An offline run: the guest reaches only this mirror, at 10.0.2.100.
+      # Recipes read REDOX_SOURCE_MIRROR (set by the guest test scripts).
+      if [ -n "''${SOURCE_MIRROR:-}" ]; then
+        MIRROR_PORT=$(${pkgs.python3}/bin/python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+        ${pkgs.python3}/bin/python3 -m http.server --bind 127.0.0.1 --directory "$SOURCE_MIRROR" "$MIRROR_PORT" \
+          > "$WORK_DIR/source-mirror.log" 2>&1 &
+        MIRROR_PID=$!
+        echo "  Mirror:  $SOURCE_MIRROR (guest http://10.0.2.100, no other network)"
+        # guestfwd's tcp: target is one connection opened at startup, so only the
+        # guest's first request would reach the server; cmd: runs one bridge per
+        # connection. A script keeps spaces out of the unquoted -netdev argument.
+        printf '#!/bin/sh\nexec ${pkgs.socat}/bin/socat - TCP:127.0.0.1:%s\n' "$MIRROR_PORT" > "$WORK_DIR/mirror-connect"
+        chmod +x "$WORK_DIR/mirror-connect"
+        REDOX_NETDEV="user,id=net0,restrict=on,guestfwd=tcp:10.0.2.100:80-cmd:$WORK_DIR/mirror-connect"
+      fi
 
       # === Launch VM (also reused by each cold firmware restart) ===
       launch_vm() {
@@ -528,10 +594,6 @@ in
         PROOF_SEED_BOOTLOADER=${lib.escapeShellArg nativeBootProof.seedIdentities.bootloader}
         PROOF_SEED_KERNEL=${lib.escapeShellArg nativeBootProof.seedIdentities.kernel}
         PROOF_SEED_INITFS=${lib.escapeShellArg nativeBootProof.seedIdentities.initfs}
-        PROOF_EXTRACT=${nativeBootProof.redoxfs}/bin/redoxfs-extract
-        PROOF_MCOPY=${pkgs.mtools}/bin/mcopy
-        PROOF_SFDISK=${pkgs.util-linux}/bin/sfdisk
-        PROOF_JQ=${pkgs.jq}/bin/jq
         PROOF_GREP=${grep}
         PROOF_PYTHON=${pkgs.python3}/bin/python3
         ${builtins.readFile ./native-boot-proof-runner.sh}

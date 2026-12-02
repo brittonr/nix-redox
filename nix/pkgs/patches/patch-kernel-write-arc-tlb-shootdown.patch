@@ -1,0 +1,47 @@
+Acknowledge TLB shootdowns while spinning in RwLock::write_arc.
+
+Every other blocking lock in sync/ordered.rs polls maybe_handle_tlb_shootdown
+while it spins, because kernel code runs with interrupts disabled and a CPU
+that spins without polling never acknowledges a shootdown IPI. write_arc
+(used by the context switch, including direct_switch_to into a user scheme)
+spun in spin::RwLock::write instead. With 4 vCPUs this closed a cycle:
+
+  CPU1  mmap on address space X holds X.write, Flusher::flush waits for CPU2
+  CPU2  direct_switch_to: write_arc on the scheme daemon's context, no polling
+  CPU3  direct_switch_to holds that context, waits for the daemon's
+        address space Y.read
+  CPU0  capture_user holds Y.write, waits for X.write (acquire_rewrite)
+
+--- a/src/sync/ordered.rs
++++ b/src/sync/ordered.rs
+@@ -555,7 +555,29 @@
+ 
+     // Unsafe due to not using token, currently required by context::switch
+     pub unsafe fn write_arc(self: &Arc<Self>) -> ArcRwLockWriteGuard<L, T> {
+-        core::mem::forget(self.inner.write());
++        // Like `write`, keep acknowledging TLB shootdowns while spinning: the
++        // holder may be waiting for an address space whose writer is waiting
++        // for this CPU's acknowledgement.
++        #[cfg(feature = "busy_panic")]
++        let mut i = DEADLOCK_SPIN_CAP;
++        let mut my_percpu = None;
++        let guard = loop {
++            if let Some(guard) = self.inner.try_write() {
++                break guard;
++            }
++            my_percpu
++                .get_or_insert_with(PercpuBlock::current)
++                .maybe_handle_tlb_shootdown();
++            core::hint::spin_loop();
++            #[cfg(feature = "busy_panic")]
++            {
++                i -= 1;
++                if i == 0 {
++                    panic!("Deadlock at write_arc may have triggered")
++                }
++            }
++        };
++        core::mem::forget(guard);
+         ArcRwLockWriteGuard {
+             rwlock: self.clone(),
+         }

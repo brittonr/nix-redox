@@ -193,6 +193,11 @@ pub fn fetch_git(
     Ok(())
 }
 
+/// Whether `rev` is a full SHA-1 or SHA-256 Git object ID, not a moving ref.
+pub(crate) fn is_commit_id(rev: &str) -> bool {
+    (rev.len() == 40 || rev.len() == 64) && rev.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 /// Fetch a revision into a fresh staging path, returning its immutable commit ID.
 /// Submodules and LFS are handled by native git (and git-lfs when requested).
 pub(crate) fn fetch_git_checkout(
@@ -235,8 +240,7 @@ pub(crate) fn fetch_git_checkout(
         Ok(stdout)
     };
     let result = (|| {
-        let pinned = (rev.len() == 40 || rev.len() == 64)
-            && rev.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let pinned = is_commit_id(rev);
         // Depth-one clones cannot resolve pinned ancestors on servers that
         // reject unadvertised SHA requests. Named refs can remain shallow.
         if pinned {
@@ -279,9 +283,7 @@ pub(crate) fn fetch_git_checkout(
                 run(&["rev-parse", "--verify", "FETCH_HEAD^{commit}"], Some(out))?
             }
         };
-        if !(commit.len() == 40 || commit.len() == 64)
-            || !commit.bytes().all(|b| b.is_ascii_hexdigit())
-        {
+        if !is_commit_id(&commit) {
             return Err("git returned an invalid commit ID".into());
         }
         run(&["checkout", "--detach", &commit], Some(out))?;
@@ -490,7 +492,10 @@ fn decompress_reader(
 ///
 /// Strips the top-level directory component (like GitHub release tarballs
 /// where all entries are under `project-v1.0/`).
-fn extract_tar<R: std::io::Read>(reader: R, out: &str) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn extract_tar<R: std::io::Read>(
+    reader: R,
+    out: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let out = std::path::Path::new(out);

@@ -1,0 +1,75 @@
+--- a/redox-rt/src/signal.rs
++++ b/redox-rt/src/signal.rs
+@@ -515,6 +515,8 @@ fn sigaction_inner(
+     new: Option<&Sigaction>,
+     old: Option<&mut Sigaction>,
+ ) -> Result<()> {
++    ensure_default_actions();
++
+     // TODO: Now that the goal of keeping logic out of the IPC backend, no longer holds when
+     // procmgr has taken over signal handling from the kernel, it would probably make sense to make
+     // parts of this function an IPC call, for synchronization purposes. Apart from SA_RESETHAND
+@@ -764,22 +766,49 @@ const fn sig_bit(sig: u32) -> u64 {
+     1 << (sig - 1)
+ }
+ 
++/// Whether this copy of redox-rt has filled `PROC_CONTROL_STRUCT` with the default dispositions.
++///
++/// Copies of relibc that are statically linked into shared objects (librustc_driver.so, the
++/// libstdc++ shim) never run `relibc_start`, so `setup_sighandler(_, true)` never runs for them.
++/// Their threads still register this copy's table with the kernel. A zeroed action decodes as
++/// "handled by a null handler", so a fatal exception on such a thread returned straight to the
++/// faulting instruction and faulted again forever instead of terminating the process.
++static ACTIONS_INITIALIZED: core::sync::atomic::AtomicBool =
++    core::sync::atomic::AtomicBool::new(false);
++
++/// Fill the action table with the default dispositions. The caller must hold `SIGACTIONS_LOCK`.
++fn init_default_actions() {
++    for (sig_idx, action) in PROC_CONTROL_STRUCT.actions.iter().enumerate() {
++        let sig = sig_idx + 1;
++        let bits = if matches!(sig, SIGTSTP | SIGTTIN | SIGTTOU) {
++            SigactionFlags::SIG_SPECIFIC
++        } else if matches!(sig, SIGCHLD | SIGURG | SIGWINCH) {
++            SigactionFlags::IGNORED
++        } else {
++            SigactionFlags::empty()
++        };
++        action.first.store(
++            (u64::from(bits.bits()) << 32) | default_handler as *const () as u64,
++            Ordering::Relaxed,
++        );
++    }
++    ACTIONS_INITIALIZED.store(true, Ordering::Relaxed);
++}
++
++/// Initialize the action table on first use. The caller must hold `SIGACTIONS_LOCK`.
++fn ensure_default_actions() {
++    if !ACTIONS_INITIALIZED.load(Ordering::Relaxed) {
++        init_default_actions();
++    }
++}
++
+ pub fn setup_sighandler(tcb: &RtTcb, first_thread: bool) {
+-    if first_thread {
++    {
+         let _guard = SIGACTIONS_LOCK.lock();
+-        for (sig_idx, action) in PROC_CONTROL_STRUCT.actions.iter().enumerate() {
+-            let sig = sig_idx + 1;
+-            let bits = if matches!(sig, SIGTSTP | SIGTTIN | SIGTTOU) {
+-                SigactionFlags::SIG_SPECIFIC
+-            } else if matches!(sig, SIGCHLD | SIGURG | SIGWINCH) {
+-                SigactionFlags::IGNORED
+-            } else {
+-                SigactionFlags::empty()
+-            };
+-            action.first.store(
+-                (u64::from(bits.bits()) << 32) | default_handler as *const () as u64,
+-                Ordering::Relaxed,
+-            );
++        if first_thread {
++            init_default_actions();
++        } else {
++            ensure_default_actions();
+         }
+     }
+     let arch = unsafe { &mut *tcb.arch.get() };

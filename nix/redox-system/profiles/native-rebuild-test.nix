@@ -40,9 +40,13 @@ selfHosting
     };
   };
 
+  # The seed fetches pinned upstream sources and crates during the rebuild.
+  # QEMU SLiRP supplies DHCP, DNS and NAT; Cloud Hypervisor runs have no NIC.
   "/networking" = (selfHosting."/networking" or { }) // {
-    enable = false;
-    mode = "none";
+    enable = true;
+    mode = "auto";
+    dns = [ "10.0.2.3" ];
+    defaultRouter = "10.0.2.2";
   };
 
   "/hardware" = (selfHosting."/hardware" or { }) // {
@@ -62,6 +66,8 @@ selfHosting
         command = "${pkgs.redox-bash}/bin/bash";
         args = "/var/lib/redox-native-proof/runner.sh";
         after = [ "native-proof-retain" ];
+        # Oneshot services run in priority order; fetch only after netcfg (69).
+        priority = 90;
       };
     };
   };

@@ -1,0 +1,16 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -40,6 +40,12 @@ tonic = { path = "vendor-patches/tonic-0.13.1" }
+ # binary closure does not need the macro expansion semantics.
+ futures-macro = { path = "vendor-patches/futures-macro-0.3.32" }
+ tracing-attributes = { path = "vendor-patches/tracing-attributes-0.1.31" }
++reqwest-middleware = { path = "vendor-patches/reqwest-middleware-0.5.1" }
++reqwest-tracing = { path = "vendor-patches/reqwest-tracing-0.6.0" }
++autocfg = { path = "vendor-patches/autocfg-1.5.0" }
++serde_qs = { path = "vendor-patches/serde_qs-0.12.0" }
++tonic-health = { path = "vendor-patches/tonic-health-0.13.1" }
++tower = { path = "vendor-patches/tower-0.4.13" }
+ 
+ # Upstream snix workspace dependency versions.
+ # Copied from https://git.snix.dev/snix/snix @ 34604636d7e3adbad6f7f909c98bb493f26855f9

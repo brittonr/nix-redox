@@ -9,8 +9,12 @@ These host-side wrappers create capture artifacts automatically:
 - `nix run .#snix-compile-test -- --verbose`
 - `nix run .#snix-sandbox-test -- --verbose`
 - `nix run .#self-hosting-test -- --verbose`
-- `nix run .#kernel-rebuild-test -- --verbose`
-- `TMPDIR=/var/tmp nix run .#native-rebuild-test -- --verbose`
+- `nix run .#kernel-rebuild-test -- --qemu --accel kvm --verbose`
+- `TMPDIR=/var/tmp nix run .#native-rebuild-test -- --qemu --accel kvm --verbose`
+
+The kernel and native rebuild tests fetch pinned sources from inside the guest.
+Their QEMU runs attach a user-mode network (SLiRP) and need host internet access;
+Cloud Hypervisor runs have no guest network and cannot run them.
 
 Each wrapper creates a timestamped run directory under `/var/tmp/redox-self-hosting-captures/` unless `REDOX_CAPTURE_DIR` overrides it.
 
@@ -125,12 +129,18 @@ Snix's typed manifest so native initfs rebuilding retains the marker service.
 Expected native identities are frozen during the first boot, not inferred from
 whatever happened to run after the restart.
 
-Before each restart the host stops and waits for the VMM, extracts the selected
-EFI file from that disk's RedoxFS, installs those exact bytes into its ESP, and
-launches firmware from the disk. QEMU does not inject a seed EFI for this flow.
-This is **host-assisted ESP installation**, not a production guest ESP installer.
-The guest fsyncs its phase state and boot files before requesting each orderly
-stop/restart; this is not a sudden-power-loss durability claim.
+The current proof asks the guest to install its selected EFI loader with
+`snix system boot N --esp PATH`. The host stops and restarts the VMM on the
+same disk without extracting files or writing the ESP. QEMU boots from the
+disk and uses write-through caching for this test. This is not a sudden
+power-loss durability claim. Historical receipts below used host-assisted
+ESP installation; they do not verify the guest installer.
+
+Focused QEMU check `redox-efi-write-proof.kdF62D8y`: a seeded FAT32 ESP
+contained a deliberately different, bootable EFI payload. The root console
+ran `snix system boot 1 --esp` on the actual virtio partition. After QEMU
+exited, a read-only extraction matched the original seed EFI byte for byte.
+This verifies a real guest write, not the native build and rollback cycle.
 
 This graph reuses the seed compiler/toolchain, libraries, existing userspace
 packages, and driver binaries. It is not an all-packages/toolchain rebuild, and
@@ -144,6 +154,128 @@ complete successfully; filtering output cannot bypass the protocol checks.
 The 16 GiB mutable image and native build scratch need host disk space; use
 `TMPDIR=/var/tmp` when `/tmp` is memory-backed or small. Capture metadata reports
 the exact run verdict; test fixtures alone are not evidence of a successful run.
+
+If an interrupted run left a stopped disk at the seed phase, resume with
+the same seed inputs:
+
+```sh
+TMPDIR=/var/tmp nix run .#native-rebuild-test -- \
+  --qemu --accel kvm --resume-disk /path/to/stopped/redox.img --timeout 14400 --verbose
+```
+
+The runner copies the disk and leaves the input untouched. Completed
+guest store outputs can be reused, but the resumed run still has to observe
+all three firmware boots and match every executing artifact identity. A disk
+that had already selected the native or rollback phase is not a resume input.
+
+Fresh-seed QEMU/KVM run `20261129T082018-native-rebuild-test` passed
+**153/153** with zero failures or skips in 3868.818 seconds, on one vCPU. The
+image staged no kernel or bootloader source tree, vendor directory or rust-src.
+The guest fetched the pinned trees with `git` over HTTPS, applied the patches
+with `git apply`, downloaded rust-src and every crate against its pinned hash,
+and evaluated each recipe and the whole system with time limits. It then built
+the bootloader, kernel, initfs and system, installed both EFI executables, and
+passed all nine executing identity checks across seed, native and rollback
+boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-guest-sources-14-20261129/`.
+
+With four vCPUs, Redox under QEMU/KVM used to freeze during full-system
+evaluation (every vCPU busy, no console output or disk writes, at 8 and 12 GiB).
+gdb on the frozen guest showed a four-CPU cycle. CPU1, in `mmap`, held address
+space X's write lock and waited in `Flusher::flush` for TLB shootdown
+acknowledgements. CPU2, in `direct_switch_to`, spun in `RwLock::write_arc` on a
+scheme daemon's context lock. CPU3 held that context lock and waited to read
+the daemon's address space Y. CPU0, in `capture_user`, held Y's write lock and
+waited for X. Kernel code runs with interrupts off, and `write_arc` was the
+only blocking lock that did not poll `maybe_handle_tlb_shootdown` while
+spinning, so CPU2 never acknowledged CPU1.
+`nix/pkgs/patches/patch-kernel-write-arc-tlb-shootdown.patch` makes it poll.
+The same hunk is in the guest's `native-sources/kernel.patch`. With the patch,
+fresh-seed QEMU/KVM run `20261129T132345-native-rebuild-test` on four vCPUs
+and a 6 GiB guest passed `guest-eval-system` in under a minute. The whole
+three-boot proof passed **153/153** with zero failures or skips in 6353.727
+seconds. The proof runs on four vCPUs again; builds still use one Cargo job.
+Capture: `/var/tmp/redox-self-hosting-captures/20261129T132345-native-rebuild-test/`.
+
+The seed later froze when Snix spawned the base vendor builder (249 crates,
+749 builder arguments): no builder output, then no console output or disk
+writes for 3.5 hours with one vCPU busy. gdb on a reproduction showed that CPU
+in `kfmap` of an address-space handle (`scheme/proc.rs`), via
+`AddrSpace::mmap` with `MAP_FIXED`, `munmap_inner` and `Grant::unmap`, spinning
+in `acquire_write` with interrupts off. Exec builds the new stack through such
+a handle and maps each further stack page `MAP_FIXED` over the borrowed
+previous one, which happens once argv, envp and auxv exceed one page. `kfmap`
+already held the new address space's write lock, and unmapping a grant
+borrowed from it took that lock again. The other vendor builders had at most
+~310 arguments.
+`nix/pkgs/patches/patch-kernel-fmap-fixed-borrow-deadlock.patch` passes the
+held address space down instead; the same hunks are in the guest's
+`native-sources/kernel.patch`. `exec-multipage-stack` in
+`test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
+
+QEMU/KVM run `20261201T203416-native-rebuild-test` (commit `a44915b80b`)
+passed **177/177** in 20543.088 seconds with all nine identity checks. Besides
+rebuilding the system, the guest prepared relibc from its pin and built it with
+the seed toolchain; a static C, a dynamic C and a Rust program linked against
+that relibc ran with the expected output, the dynamic one through the
+guest-built `ld64.so.1`. The rest of the system still links against the seed
+sysroot. The VMM ran in a `MemoryLow=3G` user scope; its resident memory still
+dipped to 56–110 MB at times under host load, but every bounded step finished.
+Capture: `/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/`.
+
+Offline QEMU/KVM run `20261201T094516-native-rebuild-test` (commit `8a68607855`,
+which adds the relibc DSO fault fix) passed **167/167** in 14829.932 seconds
+against the same mirror (1205 requests), with all nine identity checks. An
+earlier attempt at this commit timed out in `guest-source-ionVendor` because the
+host, short of memory, swapped out the guest's RAM; on a quiet host each source
+step took about as long as in run `20261201T041203`. Capture:
+`/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/`.
+
+Offline QEMU/KVM run `20261201T041203-native-rebuild-test` passed **167/167**
+with zero failures or skips in 10207.248 seconds. It ran the `35b12bbd20` tree
+plus the mirror fixes `4c6a71e59e` and `e5234bb28a`, with `--source-mirror`
+pointing at a mirror filled by `nix run .#native-source-mirror` (32
+repositories, 1169 files). QEMU ran with `restrict=on`, so the guest's only
+route was the mirror at 10.0.2.100. The mirror served 1205 requests: crates,
+dumb-HTTP git repositories and `rust-src`. All 348 of its 404s were git's
+loose-object probes before pack reads. The guest prepared every source, built
+the whole system and installed both EFI executables. The host matched all
+nine executing identities across seed, native and rollback boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-offline-35b12bb-3/`.
+
+QEMU/KVM run `20261130T200141-native-rebuild-test` (commit `35b12bbd20`) passed
+**166/166** with zero failures or skips in 16820.709 seconds. The guest prepared
+every source from pinned upstream fetches and built the kernel, bootloader,
+initfs tools and all initfs userspace (`base`, `bootstrap`, `ion`, `redoxfs`,
+`netutils`, `userutils`) itself; the native system bundle carried no host-built
+packages. The missing-driver case failed for the intended reason
+(`unavailable driver definitely-missing-driver`) without network access, since
+Snix reuses its fetchGit results by url and commit. The guest installed both EFI
+executables and the host matched all nine executing identities across seed,
+native and rollback boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-userspace-35b12bb/`.
+
+Fresh-seed Cloud Hypervisor run `20261126T144640-native-rebuild-test` passed
+**140/140** with zero failures or skips in 5138.709 seconds, without
+`--resume-disk`. Before rebuilding, the guest killed a builder after it wrote
+a partial output. It verified that the output was unregistered, retried the
+build, and confirmed a third build reused the completed, registered output. The guest then
+built the bootloader, kernel, initfs and system, installed both EFI executables
+itself, and passed all nine executing identity checks across seed, native and
+rollback boots. Capture:
+`/var/tmp/redox-self-hosting-captures/native-fresh-retry-6-20261126/`.
+
+Cloud Hypervisor run `20261126T131954-native-rebuild-test` passed **135/135**
+with zero failures or skips in 1709.815 seconds. It resumed from a copy of
+the timed-out seed disk after an incomplete bootloader output directory was
+moved aside on that copy. The guest rebuilt the bootloader, reused its
+previously built kernel and initfs, and installed both the native and rollback
+EFI executables itself. The host compared all nine executing identities with
+the frozen manifest expectations. The original disk was not modified.
+
+Capture: `/var/tmp/redox-self-hosting-captures/native-guest-esp-recovered-20261126/`.
+It includes the three serial logs, `expected-identities.log`, `summary.json`,
+and the read-only compiler log capture `guest-rebuild-live.err`.
 
 Completed Cloud Hypervisor proof: `20261106-e2e-native-19975ccf` passes
 **134/134**, with zero failures or skips, in 2531 seconds. All three cold firmware

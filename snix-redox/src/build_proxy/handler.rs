@@ -746,8 +746,11 @@ impl SchemeSync for BuildFsHandler {
                     stat.st_uid = real_stat.st_uid;
                     stat.st_gid = real_stat.st_gid;
                     stat.st_atime = real_stat.st_atime;
+                    stat.st_atime_nsec = real_stat.st_atime_nsec;
                     stat.st_mtime = real_stat.st_mtime;
+                    stat.st_mtime_nsec = real_stat.st_mtime_nsec;
                     stat.st_ctime = real_stat.st_ctime;
+                    stat.st_ctime_nsec = real_stat.st_ctime_nsec;
                     stat.st_blksize = real_stat.st_blksize;
                     stat.st_blocks = real_stat.st_blocks;
                     stat.st_dev = real_stat.st_dev;
@@ -766,6 +769,12 @@ impl SchemeSync for BuildFsHandler {
                     stat.st_nlink = real_stat.st_nlink;
                     stat.st_dev = real_stat.st_dev;
                     stat.st_ino = real_stat.st_ino;
+                    stat.st_atime = real_stat.st_atime;
+                    stat.st_atime_nsec = real_stat.st_atime_nsec;
+                    stat.st_mtime = real_stat.st_mtime;
+                    stat.st_mtime_nsec = real_stat.st_mtime_nsec;
+                    stat.st_ctime = real_stat.st_ctime;
+                    stat.st_ctime_nsec = real_stat.st_ctime_nsec;
                 } else {
                     stat.st_mode = 0o040555;
                     stat.st_size = 0;

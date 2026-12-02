@@ -1,0 +1,76 @@
+--- a/src/ld_so/dso.rs
++++ b/src/ld_so/dso.rs
+@@ -379,6 +379,7 @@ pub(super) struct LocalInitSyms {
+     pub cwd_len: Option<usize>,
+     pub cwd_fd: Option<usize>,
+     pub filetable: Option<usize>,
++    pub allocator: Option<usize>,
+ }
+ 
+ pub struct DSO {
+@@ -628,6 +629,7 @@ impl DSO {
+                 b"__relibc_init_cwd_len" => result.cwd_len = Some(addr),
+                 b"__relibc_init_cwd_fd" => result.cwd_fd = Some(addr),
+                 b"__relibc_init_filetable" => result.filetable = Some(addr),
++                b"__relibc_init_allocator" => result.allocator = Some(addr),
+                 _ => {}
+             }
+         }
+@@ -645,6 +647,7 @@ impl DSO {
+                 "__relibc_init_cwd_len" => self.local_init_syms.cwd_len,
+                 "__relibc_init_cwd_fd" => self.local_init_syms.cwd_fd,
+                 "__relibc_init_filetable" => self.local_init_syms.filetable,
++                "__relibc_init_allocator" => self.local_init_syms.allocator,
+                 _ => None,
+             };
+             addr.map(|addr| addr as *mut u8)
+--- a/src/ld_so/linker.rs
++++ b/src/ld_so/linker.rs
+@@ -1054,6 +1054,12 @@ impl Linker {
+     fn run_init(&self, obj: &DSO) {
+         use crate::platform::{self, types::c_char};
+ 
++        // One heap per process: an embedded relibc copy must not run its own dlmalloc, since it
++        // grows and frees buffers (file table, environ) that other copies allocated.
++        if let Some(symbol) = obj.init_sym("__relibc_init_allocator") {
++            unsafe { symbol.cast::<usize>().write(crate::ALLOCATOR.get() as usize) };
++        }
++
+         if let Some(symbol) = obj.init_sym("__relibc_init_environ") {
+             unsafe { symbol.cast::<*mut *mut c_char>().write(platform::environ) };
+         }
+--- a/src/platform/allocator/mod.rs
++++ b/src/platform/allocator/mod.rs
+@@ -16,6 +16,17 @@ pub type Dlmalloc = DlmallocCApi<sys::System>;
+ #[expect(clippy::declare_interior_mutable_const)]
+ pub const NEWALLOCATOR: Allocator = Allocator::new();
+ 
++/// Address of the process allocator, injected by ld.so before this object's constructors run.
++///
++/// Shared objects that statically embed relibc (librustc_driver.so, the libstdc++ shim) share
++/// process state with the main relibc, including the userspace file table and `environ`, whose
++/// buffers are grown and freed by whichever copy touches them. Each copy must therefore allocate
++/// from the same heap; with one dlmalloc per copy, a copy reallocating another copy's buffer
++/// corrupts both heaps. Zero means this copy owns its allocator.
++#[used]
++#[unsafe(no_mangle)]
++pub static mut __relibc_init_allocator: usize = 0;
++
+ pub struct Allocator(SyncUnsafeCell<Mutex<Dlmalloc>>);
+ 
+ impl Allocator {
+@@ -27,7 +38,13 @@ impl Allocator {
+     }
+ 
+     pub fn get(&self) -> *const Mutex<Dlmalloc> {
+-        self.0.get()
++        // SAFETY: ld.so writes the injected address before any code of this object runs.
++        let injected = unsafe { core::ptr::read_volatile(&raw const __relibc_init_allocator) };
++        if injected == 0 {
++            self.0.get()
++        } else {
++            injected as *const Mutex<Dlmalloc>
++        }
+     }
+ }
+ 
