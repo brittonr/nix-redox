@@ -1,0 +1,33 @@
+--- a/src/transaction.rs
++++ b/src/transaction.rs
+@@ -1865,7 +1865,10 @@ impl<'a, D: Disk> Transaction<'a, D> {
+     /// Truncate the given node to the given size.
+     ///
+     /// If `size` is larger than the node's current size,
+-    /// expand the node with zeroes.
++    /// expand the node with zeroes. The modification time is updated even
++    /// when the size does not change: open(O_TRUNC) of an existing file must
++    /// mark it modified (POSIX), and ninja dates each command by rewriting its
++    /// empty .ninja_lock.
+     pub fn truncate_node(
+         &mut self,
+         node_ptr: TreePtr<Node>,
+@@ -1874,11 +1877,12 @@ impl<'a, D: Disk> Transaction<'a, D> {
+         mtime_nsec: u32,
+     ) -> Result<()> {
+         let mut node = self.read_tree(node_ptr)?;
+-        if self.truncate_node_inner(&mut node, size)? {
+-            let node_mtime = node.data().mtime();
+-            if mtime > node_mtime.0 || (mtime == node_mtime.0 && mtime_nsec > node_mtime.1) {
+-                node.data_mut().set_mtime(mtime, mtime_nsec);
+-            }
+-
++        let mut changed = self.truncate_node_inner(&mut node, size)?;
++        let node_mtime = node.data().mtime();
++        if mtime > node_mtime.0 || (mtime == node_mtime.0 && mtime_nsec > node_mtime.1) {
++            node.data_mut().set_mtime(mtime, mtime_nsec);
++            changed = true;
++        }
++        if changed {
+             self.sync_tree(node)?;
+         }

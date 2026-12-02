@@ -668,6 +668,7 @@ let
         "sources/netutils.patch",
         "sources/relibc.patch",
         "sources/llvm-runtimes.patch",
+        "sources/ninja.patch",
         "sources/pins.json",
     ):
         expect(rel)
@@ -689,6 +690,9 @@ let
     checked.append("sources/pins.json:llvm.libc")
     if not isinstance(llvm.get("libc"), dict) or not llvm["libc"].get("files"):
         missing.append("sources/pins.json:llvm.libc (no pinned libc headers)")
+    checked.append("sources/pins.json:ninja")
+    if not isinstance(pins.get("ninja"), dict) or "narHash" not in pins["ninja"]:
+        missing.append("sources/pins.json:ninja (no pinned release hash)")
 
     required_manifest_paths = {
         "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],

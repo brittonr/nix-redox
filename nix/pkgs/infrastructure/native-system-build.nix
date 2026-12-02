@@ -244,9 +244,11 @@ mkNative "redox-system-native" {
   ln -s ${etc}/etc "$out/etc"
   ln -s ${tools} "$out/native-tools"
   # The guest-built C library and C++ runtime with programs linked against
-  # them; the rest of the graph still links against the seed's sysroot.
+  # them, and ninja built against both; the rest of the graph still links
+  # against the seed's sysroot.
   ln -s ${userspace.relibcProof} "$out/native-relibc-proof"
   ln -s ${userspace.libcxxProof} "$out/native-libcxx-proof"
+  ln -s ${userspace.ninjaProof} "$out/native-ninja-proof"
 '' + writeFile "root-files/startup.sh" initScripts.startupContent
   + ''chmod 0755 "$out/root-files/startup.sh"
   ''

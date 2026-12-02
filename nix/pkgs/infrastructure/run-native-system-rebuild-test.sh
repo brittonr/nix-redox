@@ -342,8 +342,8 @@ RUST
   # One bounded step per source so a stall names the fetch or patch it is in.
   # userutils is the pinned checkout itself, fetched while evaluating its vendor.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
-    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ionVendor ion redoxfsVendor \
-    redoxfs netutilsVendor netutils userutilsVendor; do
+    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ninja ionVendor ion \
+    redoxfsVendor redoxfs netutilsVendor netutils userutilsVendor; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
   # Evaluate each graph piece, then the whole system, before the long build.
@@ -353,13 +353,15 @@ RUST
       --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
   done
   require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
-  # relibc and libc++ from the guest's sources and programs linked against
-  # them, which the system graph links into the toplevel; named and bounded
-  # here.
+  # relibc and libc++ from the guest's sources, programs linked against them
+  # and ninja built against both, which the system graph links into the
+  # toplevel; named and bounded here.
   require guest-relibc-proof bounded 10800 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).relibcProof"
   require guest-libcxx-proof bounded 10800 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).libcxxProof"
+  require guest-ninja-proof bounded 7200 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).ninjaProof"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild
@@ -500,6 +502,25 @@ RUST
   done
   check libcxx-dynamic-interpreter contains "$libcxx_proof/hello-cxx-dynamic.elf" \
     '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
+
+  # The guest-built ninja: its version, then build.ninja's three steps
+  # (compile, link and run a C program against the guest-built relibc) in a
+  # fresh copy of the proof's project, then a second run with nothing to do.
+  # bin/ holds ninja and the `sh` it runs each command with.
+  local ninja_proof="$expected/native-ninja-proof" ninja_dir="$work/ninja-project.$$"
+  require native-ninja-proof test -x "$ninja_proof/bin/ninja"
+  run_ninja() { PATH="$ninja_proof/bin:$PATH" "$ninja_proof/bin/ninja" "$@"; }
+  check ninja-version-runs bounded 120 run_to "$work/ninja-version.out" run_ninja --version
+  check ninja-version test "$(<"$work/ninja-version.out")" = "$(<"$ninja_proof/version.out")"
+  mkdir -p "$ninja_dir"
+  cp "$ninja_proof/project/hello.c" "$ninja_proof/project/build.ninja" "$ninja_dir/"
+  check ninja-build-runs bounded 600 run_to "$work/ninja-build.out" run_ninja -C "$ninja_dir"
+  check ninja-build-steps contains "$work/ninja-build.out" '[3/3] ./hello > hello.out'
+  check ninja-build-output test "$(<"$ninja_dir/hello.out")" = 'ninja-native-proof: built'
+  check ninja-rebuild-runs bounded 120 run_to "$work/ninja-rebuild.out" run_ninja -C "$ninja_dir"
+  check ninja-rebuild-no-work contains "$work/ninja-rebuild.out" 'ninja: no work to do.'
+  artifact ninja-build "$work/ninja-build.out"
+  artifact ninja-rebuild "$work/ninja-rebuild.out"
 
   # Compare actual init consumer files against the generated root-files tree,
   # including content and removal. An /etc shadow copy alone is insufficient:

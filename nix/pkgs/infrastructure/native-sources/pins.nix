@@ -28,6 +28,8 @@ in
   dlmalloc-rs = git "dlmalloc-rs-src";
   # libc++, libc++abi and libunwind: LLVM release tarballs and libc headers.
   llvm = import ./llvm-pin.nix;
+  # Ninja: nixpkgs' release tarball.
+  ninja = import ./ninja-pin.nix;
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
   netutils = git "netutils-src";

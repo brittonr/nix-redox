@@ -334,7 +334,11 @@ let
       src = pkgs.applyPatches {
         src = inputs.redoxfs-src;
         name = "redoxfs-src-fmap-generation";
-        patches = [ ../patches/redoxfs-fmap-generation.patch ];
+        patches = [
+          ../patches/redoxfs-fmap-generation.patch
+          # open(O_TRUNC) of an existing empty file left its mtime unchanged.
+          ../patches/redoxfs-truncate-mtime.patch
+        ];
       };
       vendorHash = "sha256-/SLqa+H8yDdVE8XPfrt6z+lfLTT3vPCgGuqtQ/MHGTs=";
       gitSources = [

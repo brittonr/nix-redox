@@ -29,6 +29,8 @@ let
       ++ map (path: { url = "${pins.llvm.libc.url}/${path}"; sha256 = pins.llvm.libc.files.${path}; })
         (builtins.attrNames pins.llvm.libc.files)
     else [ ];
+  # nixpkgs' ninja release tarball (ninja-pin.nix).
+  ninjaFiles = if has "ninja.patch" then [ { inherit (pins.ninja) url narHash; } ] else [ ];
 in
 {
   git = map (pin: { inherit (pin) url rev; }) gitPins
@@ -36,5 +38,5 @@ in
   # sha256 is the hex file hash; narHash is the hash of the unpacked tree.
   files = builtins.concatMap (v: v.mirrorSources.files) vendors
     ++ [ { inherit (pins.rust-src) url; narHash = pins.rust-src.sha256; } ]
-    ++ llvmFiles;
+    ++ llvmFiles ++ ninjaFiles;
 }

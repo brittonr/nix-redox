@@ -522,6 +522,16 @@ let
     '' ];
   };
 
+  # The seed's clang++ for programs against the guest-built libc++ and relibc
+  # ($libcxx, $relibc): the headers and Redox defines libc++ was built with,
+  # and its static libraries to link.
+  guestCxx = clang + ''
+    cxx=($clang --driver-mode=g++ ${hostClangDefines} -nostdinc++ -nostdlibinc -isystem "$libcxx/include/c++/v1"
+      -isystem "$relibc/x86_64-unknown-redox/include" -D__redox__ -D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
+      -include ${sources.llvmRuntimes}/wchar_compat.h)
+    cxxlibs=(-L "$libcxx/lib" -lc++ -lc++abi -lunwind)
+  '';
+
   # A C++ program (iostream, std::string, an exception thrown and caught)
   # built with the seed's clang against the guest-built libc++ and relibc:
   # static, and dynamic with the guest's ld.so and libc.so through PT_INTERP
@@ -535,7 +545,7 @@ let
     bootstrapInputs = builtins.readFile ./seed.json;
     args = [ "--noprofile" "--norc" "-c" (''
       set -eu
-    '' + clang + ''
+    '' + guestCxx + ''
       export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
       export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
       export PI_LLD_REAL=${tools.llvm}/bin/ld.lld
@@ -553,13 +563,8 @@ let
         '  }' \
         '  std::cout << message << " " << argc << std::endl;' \
         '  return 0;' '}' > hello.cpp
-      # The headers and Redox defines libc++ was built with.
-      cxx=($clang --driver-mode=g++ ${hostClangDefines} -nostdinc++ -nostdlibinc -isystem "$libcxx/include/c++/v1"
-        -isystem "$relibc/x86_64-unknown-redox/include" -D__redox__ -D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
-        -include ${sources.llvmRuntimes}/wchar_compat.h -O2)
-      "''${cxx[@]}" -c hello.cpp -o hello.o
-      "''${cxx[@]}" -fPIE -c hello.cpp -o hello-pie.o
-      cxxlibs=(-L "$libcxx/lib" -lc++ -lc++abi -lunwind)
+      "''${cxx[@]}" -O2 -c hello.cpp -o hello.o
+      "''${cxx[@]}" -O2 -fPIE -c hello.cpp -o hello-pie.o
       "$ld" -static --eh-frame-hdr -o "$out/bin/hello-cxx-static" "$lib/crt0.o" "$lib/crti.o" hello.o \
         "''${cxxlibs[@]}" -L "$lib" -l:libc.a -l:libpthread.a "$lib/crtn.o"
       # libc.so leaves openlibm's __mul[sdx]c3 undefined (relibcProof).
@@ -575,9 +580,105 @@ let
       done
     '') ];
   };
+
+  # Ninja (native-sources' ninja: nixpkgs' release with nixpkgs' patches and
+  # ninja-redox.patch) with the seed's clang against the guest-built libc++
+  # and relibc, linked statically. The seed has no Python for configure.py,
+  # so its build for a POSIX platform outside its list is written out:
+  # configure's release cflags, the core sources with the re2c lexers checked
+  # into src/, jobserver-posix and subprocess-posix (pselect, as without
+  # USE_PPOLL) archived as libninja.a, then ninja.cc linked against it. The
+  # browse tool is left out: it needs Python when it runs. The
+  # ninja-source-agreement check fails when configure.py changes.
+  ninja = derivation {
+    name = "ninja-native";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    source = sources.ninja;
+    inherit relibc libcxx;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" (''
+      set -eu
+    '' + guestCxx + ''
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
+      export PI_LLD_REAL=${tools.llvm}/bin/ld.lld
+      lib="$relibc/x86_64-unknown-redox/lib"
+      cp -r "$source" "$TMPDIR/ninja"
+      chmod -R u+w "$TMPDIR/ninja"
+      mkdir "$TMPDIR/ninja/build"
+      cd "$TMPDIR/ninja/build"
+      cflags=(-g -Wall -Wextra -Wno-deprecated -Wno-missing-field-initializers -Wno-unused-parameter -fno-rtti
+        -fno-exceptions -std=c++14 -fvisibility=hidden '-DNINJA_PYTHON="python"' -O2 -DNDEBUG)
+      objects=()
+      for name in depfile_parser lexer build build_log clean clparser debug_flags deps_log disk_interface \
+        dyndep dyndep_parser edit_distance elide_middle eval_env graph graphviz jobserver json line_printer \
+        manifest_parser metrics missing_deps parser real_command_runner state status_printer string_piece_util \
+        util version jobserver-posix subprocess-posix; do
+        "''${cxx[@]}" "''${cflags[@]}" -c "../src/$name.cc" -o "$name.o"
+        objects+=("$name.o")
+      done
+      ${tools.llvm}/bin/llvm-ar crs libninja.a "''${objects[@]}"
+      "''${cxx[@]}" "''${cflags[@]}" -c ../src/ninja.cc -o ninja.o
+      mkdir -p "$out/bin"
+      ${tools.lldWrapper}/bin/lld-wrapper -static --eh-frame-hdr -o "$out/bin/ninja" "$lib/crt0.o" "$lib/crti.o" \
+        ninja.o libninja.a "''${cxxlibs[@]}" -L "$lib" -l:libc.a -l:libpthread.a "$lib/crtn.o"
+    '') ];
+  };
+
+  # The guest-built ninja runs here and again in
+  # run-native-system-rebuild-test.sh: its version against the source's, then
+  # project/build.ninja's three steps over a C program against the guest-built
+  # relibc (compile, link, run it), then again with nothing to do. Ninja runs
+  # each command with `sh -c` from PATH (nixpkgs' patch): the seed's bash.
+  ninjaProof = derivation {
+    name = "ninja-native-proof";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    inherit relibc ninja;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" (''
+      set -eu
+    '' + clang + ''
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
+      lib="$relibc/x86_64-unknown-redox/lib"
+      # bin/: ninja and the `sh` it runs commands with (nixpkgs' patch spawns
+      # `sh` from PATH), the seed's bash.
+      mkdir -p "$out/bin" "$out/project"
+      ln -s "$ninja/bin/ninja" "$out/bin/ninja"
+      ln -s ${tools.bash}/bin/bash "$out/bin/sh"
+      export PATH="$out/bin:$PATH"
+      cd "$out/project"
+      printf '%s\n' '#include <stdio.h>' 'int main(void) {' '  puts("ninja-native-proof: built");' '  return 0;' \
+        '}' > hello.c
+      # Self-contained: the guest test runs it with its own environment.
+      env="LD_LIBRARY_PATH=${tools.llvm}/lib:/lib"
+      cc="$env $clang -nostdlibinc -isystem $relibc/x86_64-unknown-redox/include -O2"
+      ld="$env PI_LLD_REAL=${tools.llvm}/bin/ld.lld ${tools.lldWrapper}/bin/lld-wrapper -static"
+      libs="-L $lib -l:libc.a -l:libpthread.a ${tools.sysroot}/sysroot/lib/libgcc_eh.a $lib/crtn.o"
+      printf '%s\n' 'rule cc' "  command = $cc -c \$in -o \$out" \
+        'rule link' "  command = $ld -o \$out $lib/crt0.o $lib/crti.o \$in $libs" \
+        'rule run' '  command = ./$in > $out' \
+        'build hello.o: cc hello.c' 'build hello: link hello.o' 'build hello.out: run hello' > build.ninja
+
+      version=$(<"${sources.ninja}/src/version.cc")
+      version=''${version#*'kNinjaVersion = "'}
+      ninja --version > "$out/version.out"
+      [[ $(<"$out/version.out") == "''${version%%'"'*}" ]]
+      cp -r "$out/project" "$TMPDIR/project"
+      cd "$TMPDIR/project"
+      # Ninja prints a failed command and its output on stdout.
+      ninja > "$out/build.out" || { cat "$out/build.out" >&2; exit 1; }
+      cp hello.out "$out/hello.out"
+      [[ $(<hello.out) == "ninja-native-proof: built" ]] || { cat "$out/build.out" hello.out >&2; exit 1; }
+      ninja > "$out/rebuild.out"
+      [[ $(<"$out/rebuild.out") == "ninja: no work to do." ]] || { cat "$out/rebuild.out" >&2; exit 1; }
+    '') ];
+  };
 in
 {
-  inherit relibc relibcProof libcxx libcxxProof;
+  inherit relibc relibcProof libcxx libcxxProof ninja ninjaProof;
   # Every driver and daemon, laid out as nix/pkgs/system/base.nix installs
   # them. The target flags are base.nix's (rust-flags.nix systemRustFlags and
   # its panic=abort release profile); the sysroot's cc links, adding the CRT

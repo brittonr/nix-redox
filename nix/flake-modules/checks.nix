@@ -419,6 +419,49 @@ let
           touch $out
         '';
 
+      # The guest builds the host's ninja (nixpkgs'): the release ninja-pin.nix
+      # names with nixpkgs' patches, then ninja-redox.patch, `git apply`d
+      # concatenated as native-kernel-rebuild-bundle.nix stages them. Without
+      # the Redox patch its tree must equal nixpkgs' patched source. The guest
+      # recipe (native-userspace-build.nix) writes out configure.py's build,
+      # so a change to configure.py fails here until the recipe and the hash
+      # are updated.
+      ninja-source-agreement =
+        let
+          pin = import ../pkgs/infrastructure/native-sources/ninja-pin.nix;
+          host = pkgs.ninja;
+          redoxPatch = ../pkgs/infrastructure/native-sources/ninja-redox.patch;
+          release = pkgs.fetchzip {
+            inherit (pin) url;
+            hash = pin.narHash;
+          };
+          pinned = host.src.url == pin.url && host.src.outputHash == pin.narHash;
+          # As native-kernel-rebuild-bundle.nix concatenates them.
+          guestPatches = lib.concatMapStringsSep " " (patch: "${patch}") (host.patches ++ [ redoxPatch ]);
+        in
+        pkgs.runCommand "check-ninja-source-agreement" { nativeBuildInputs = [ pkgs.git ]; } ''
+          ${lib.optionalString (!pinned) ''
+            echo "nixpkgs' ninja ${host.version} is not ninja-pin.nix's release: update the pin and the ninja recipe in native-userspace-build.nix" >&2
+            exit 1
+          ''}
+          echo "6fc95ecba127c4151e42a896368b035215544da8971022ebfdf70b07004472b1  ${release}/configure.py" \
+            | sha256sum -c --quiet - || {
+            echo "configure.py changed: update the ninja recipe in native-userspace-build.nix and its hash here" >&2
+            exit 1
+          }
+          cp -r ${release} guest
+          chmod -R u+w guest
+          cat ${guestPatches} > ninja.patch
+          (cd guest && git apply -p1 ../ninja.patch && git apply -R -p1 ${redoxPatch})
+          cp -r ${host.src} host
+          chmod -R u+w host
+          ${lib.concatMapStrings (patch: ''
+            (cd host && patch -p1 < ${patch})
+          '') host.patches}
+          diff -r host guest
+          touch $out
+        '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

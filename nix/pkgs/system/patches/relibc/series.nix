@@ -41,4 +41,9 @@
   # libunwind found no PT_GNU_EH_FRAME: every C++ throw aborted. Report the
   # executable from AT_PHDR/AT_PHNUM, as musl does.
   ./patch-relibc-static-dl-iterate-phdr.patch
+  # POSIX_SPAWN_* were 1..7 rather than distinct bits, so SETSIGMASK|SETPGROUP
+  # read as SETSCHEDULER and posix_spawn hit its todo!() (ninja spawns every
+  # command this way). SETPGROUP also ignored a zero pgroup and passed the
+  # child's proc fd where procmgr's setpgid takes its pid.
+  ./patch-relibc-spawn-flags.patch
 ]

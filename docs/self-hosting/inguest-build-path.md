@@ -51,7 +51,7 @@ shares the init-script, PCI and initfs renderers with the host module system.
   and `self-hosting-test`; extending it keeps one tested path.
 
 The kernel, bootloader, initfs tools, `base`, `bootstrap`, `relibc`, libc++,
-`ion`, `redoxfs`, `netutils`, `userutils` and Snix sources are
+ninja, `ion`, `redoxfs`, `netutils`, `userutils` and Snix sources are
 prepared in the guest. The images carry only recipes, unified patches, the
 repository's lock files and `pins.json`, which
 takes the Git revisions and NAR hashes from `flake.lock` and the pin files
@@ -61,7 +61,8 @@ beside it (`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
   `git apply` (seeds before relibc's `strrchr` fix crash GNU `patch`);
 - downloads the nightly toolchain's unmodified `rust-src` component;
 - downloads the LLVM 21.1.2 release tarballs of libc++, libc++abi and
-  libunwind and the LLVM libc headers libc++ includes (`llvm-pin.nix`);
+  libunwind and the LLVM libc headers libc++ includes (`llvm-pin.nix`), and
+  the ninja release tarball nixpkgs builds (`ninja-pin.nix`);
 - downloads every crates.io dependency from the `Cargo.lock` files, verifying
   each against its lock checksum, and fetches git dependencies at their locked
   commits;
@@ -98,6 +99,29 @@ Catching that exception in the static program needs relibc's
 `dl_iterate_phdr` reported no objects, so libunwind found no
 `PT_GNU_EH_FRAME` and every throw aborted.
 
+It builds ninja 1.13.2 (nixpkgs' release, with nixpkgs' patch that runs
+commands with `sh` from `PATH`, plus `ninja-redox.patch`: relibc has no
+`getloadavg`) with the seed's clang against the guest libc++ and relibc. The
+seed has no Python for `configure.py`, so the recipe writes out its build for
+a POSIX platform: its release cflags, source list (no `browse`) and link. The
+proof, linked into the generation as `native-ninja-proof`, checks
+`ninja --version` and builds a three-step `build.ninja` (compile, link and
+run a C program against the guest relibc), then reruns it with nothing to do,
+while building and after the rebuild. Ninja spawns every command with
+`posix_spawn`; relibc's `patch-relibc-spawn-flags.patch` gives its
+`POSIX_SPAWN_*` flags distinct bits (`SETSIGMASK|SETPGROUP` read as
+`SETSCHEDULER`, an unimplemented path) and makes `SETPGROUP` set the child's
+group, a new one for a zero `pgroup`. It waits on the commands' pipes with
+`pselect`, which relibc implements with the kernel's `event` scheme, so Snix's
+build sandbox now includes `event` (it only creates the caller's own queue,
+over descriptors in the caller's own file table); without it every `poll`,
+`select` and `epoll` in a build failed with `ENODEV`. Ninja dates each command
+by rewriting its empty `.ninja_lock` and records that time for the outputs;
+redoxfs left the mtime of a file reopened with `O_TRUNC` unchanged when its
+size did not change (`redoxfs-truncate-mtime.patch`), so every edge after the
+first looked older than its inputs and reran. The build sandbox's file proxy
+also reported times without nanoseconds; it now passes them through.
+
 ## Scope
 
 Built in the guest:
@@ -106,9 +130,9 @@ Built in the guest:
 - initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`, `netutils` and
   `userutils` for the initfs, initfs archive, `/etc`,
   init scripts, PCI configuration;
-- relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`) and
-  libc++ (`libc++.a`, `libc++abi.a`, `libunwind.a`, headers and modules), not
-  yet used by the rest of the graph;
+- relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`),
+  libc++ (`libc++.a`, `libc++abi.a`, `libunwind.a`, headers and modules) and
+  ninja, not yet used by the rest of the graph;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;
@@ -168,6 +192,9 @@ from the host's, or if relibc's Makefile or build scripts change under the
 guest recipe that writes their steps out. `libcxx-source-agreement` fails if
 the LLVM release trees and libc headers with `llvm-runtimes.patch` differ
 from the host's fork after its recipe's source edits, or if the runtimes
-build files or the host recipe's phases change. The kernel builder
+build files or the host recipe's phases change. `ninja-source-agreement` fails
+if nixpkgs' ninja leaves `ninja-pin.nix`'s release, if its `configure.py`
+changes under the guest recipe, or if the guest's patched tree without
+`ninja-redox.patch` differs from nixpkgs' patched source. The kernel builder
 assembles trampolines with the seed's native NASM. The native graph does not
 yet rebuild every stage0 tool or userspace package.

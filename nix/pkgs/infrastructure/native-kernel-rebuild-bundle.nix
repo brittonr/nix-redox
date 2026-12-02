@@ -13,9 +13,11 @@
 #       rust-src-Cargo.lock (unmodified; checked against the fetched rust-src),
 #       initfs-tools.patch, initfs-tools-workspace.toml, initfs-tools-Cargo.lock,
 #       base.patch, acpi.patch, bootstrap.patch, bootstrap-Cargo.lock,
-#       ion.patch, ion-Cargo.lock, redoxfs.patch, netutils.patch,
+#       ion.patch, ion-Cargo.lock, redoxfs.patch (redoxfsTarget's patches,
+#       concatenated), netutils.patch,
 #       relibc.patch (the host's relibc patch series, concatenated),
-#       llvm-runtimes.patch (libc++, libc++abi and libunwind)
+#       llvm-runtimes.patch (libc++, libc++abi and libunwind),
+#       ninja.patch (nixpkgs' ninja patches, then ninja-redox.patch)
 #       pins.json  — upstream revisions and hashes from flake.lock and
 #                    native-sources' pin files
 #
@@ -34,6 +36,8 @@ let
   targetArch = builtins.head (lib.splitString "-" redoxTarget);
   stage0Tools = import ./stage0-tools.nix { inherit seedPackages; };
   relibcPatches = import ../system/patches/relibc/series.nix;
+  # nixpkgs' ninja patches (the host's ninja), then the Redox port's.
+  ninjaPatches = pkgs.ninja.patches ++ [ ./native-sources/ninja-redox.patch ];
 in
 pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   mkdir -p $out/kernel $out/bootloader $out/sources
@@ -58,10 +62,11 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./bootstrap-Cargo.lock} $out/sources/bootstrap-Cargo.lock
   cp ${./native-sources/ion.patch} $out/sources/ion.patch
   cp ${../userspace/ion-Cargo.lock} $out/sources/ion-Cargo.lock
-  cp ${../../patches/redoxfs-fmap-generation.patch} $out/sources/redoxfs.patch
+  cat ${../../patches/redoxfs-fmap-generation.patch} ${../../patches/redoxfs-truncate-mtime.patch} > $out/sources/redoxfs.patch
   cp ${./native-sources/netutils.patch} $out/sources/netutils.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") relibcPatches} > $out/sources/relibc.patch
   cp ${./native-sources/llvm-runtimes.patch} $out/sources/llvm-runtimes.patch
+  cat ${lib.concatMapStringsSep " " (patch: "${patch}") ninjaPatches} > $out/sources/ninja.patch
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
   cp ${./run-native-kernel-rebuild-test.sh} $out/run-native-kernel-rebuild-test.sh

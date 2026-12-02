@@ -1,6 +1,6 @@
 # Guest-side preparation of the kernel, bootloader, initfs tools, base,
-# bootstrap, relibc, libc++, ion, redoxfs, netutils, userutils and Snix source
-# bundles from pinned upstream sources. Evaluated by Snix inside Redox; the
+# bootstrap, relibc, libc++, ninja, ion, redoxfs, netutils, userutils and Snix
+# source bundles from pinned upstream sources. Evaluated by Snix inside Redox; the
 # host supplies only `pins` (from flake.lock and the pin files beside this
 # one), the patches and lock files in this directory and, for Snix,
 # snix-redox's own source.
@@ -98,6 +98,17 @@ let
     outputHashMode = "flat";
     outputHashAlgo = "sha256";
     outputHash = pins.llvm.libc.files.${path};
+  };
+  # nixpkgs' ninja release tarball (ninja-pin.nix), fetched while building.
+  ninjaRelease = derivation {
+    name = "ninja-src";
+    system = "builtin";
+    builder = "builtin:fetchurl";
+    url = upstream pins.ninja.url;
+    unpack = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = pins.ninja.narHash;
   };
   ionUpstream = fetch pins.ion;
   # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
@@ -312,6 +323,11 @@ in
       git apply -p1 ${./llvm-runtimes.patch}
     '') ];
   };
+
+  # Ninja: the release nixpkgs builds, with nixpkgs' patches and
+  # native-sources/ninja-redox.patch, concatenated by
+  # native-kernel-rebuild-bundle.nix.
+  ninja = prepare "ninja-source" ninjaRelease { } ./ninja.patch;
 
   # Userspace for the native initfs. Their git dependencies (liner, calc, nix,
   # small; redox-buffer-pool, redox-rings; libextra, the kernel's syscall
