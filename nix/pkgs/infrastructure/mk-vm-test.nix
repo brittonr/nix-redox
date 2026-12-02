@@ -118,15 +118,19 @@ let
     touch "$SERIAL_LOG"
 
     # A busy host swaps a mostly idle guest out mid-run, and the guest's next
-    # step then crawls past its timeout. A user scope with MemoryLow keeps the
-    # guest's working set resident; it only protects anything when the host's
-    # user slices grant protection (britton-desktop sets MemoryLow on them).
+    # step then crawls past its timeout. MemoryLow keeps the guest's working
+    # set resident; it only protects anything when the host's user slices grant
+    # protection (britton-desktop sets MemoryLow on them). The VM runs in its
+    # own redoxvm.slice directly under the user manager: inside app.slice its
+    # claim would be shared with every other user process (memory_recursiveprot
+    # splits unclaimed protection by usage). The name has no dash because
+    # systemd nests "a-b.slice" inside "a.slice".
     # systemd-run --scope execs the VMM, so VM_PID stays the VMM's PID.
     VM_SCOPE=()
     VM_MEMORY_LOW=''${REDOX_VM_MEMORY_LOW:-3G}
     if command -v systemd-run >/dev/null &&
-      systemd-run --user --scope --quiet -p MemoryLow=1 true 2>/dev/null; then
-      VM_SCOPE=(systemd-run --user --scope --quiet -p "MemoryLow=$VM_MEMORY_LOW")
+      systemctl --user set-property --runtime redoxvm.slice "MemoryLow=$VM_MEMORY_LOW" 2>/dev/null; then
+      VM_SCOPE=(systemd-run --user --scope --quiet --slice=redoxvm.slice -p "MemoryLow=$VM_MEMORY_LOW")
     else
       VM_MEMORY_LOW=
     fi
