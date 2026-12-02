@@ -213,6 +213,16 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+QEMU/KVM run `20261201T203416-native-rebuild-test` (commit `a44915b80b`)
+passed **177/177** in 20543.088 seconds with all nine identity checks. Besides
+rebuilding the system, the guest prepared relibc from its pin and built it with
+the seed toolchain; a static C, a dynamic C and a Rust program linked against
+that relibc ran with the expected output, the dynamic one through the
+guest-built `ld64.so.1`. The rest of the system still links against the seed
+sysroot. The VMM ran in a `MemoryLow=3G` user scope; its resident memory still
+dipped to 56–110 MB at times under host load, but every bounded step finished.
+Capture: `/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/`.
+
 Offline QEMU/KVM run `20261201T094516-native-rebuild-test` (commit `8a68607855`,
 which adds the relibc DSO fault fix) passed **167/167** in 14829.932 seconds
 against the same mirror (1205 requests), with all nine identity checks. An

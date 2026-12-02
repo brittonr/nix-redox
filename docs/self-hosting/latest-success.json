@@ -113,14 +113,14 @@
           "index": 0,
           "phase": "seed",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-0-seed.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-0-seed.serial.log",
             "present": true,
-            "size_bytes": 535751
+            "size_bytes": 1126358
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-0-seed.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-0-seed.vmm.log",
             "present": true,
-            "size_bytes": 128
+            "size_bytes": 127
           }
         },
         {
@@ -129,7 +129,7 @@
               "/nix/store/c5n1mjs1g25j1ikf61gay45mdac2gyq1-redox-bootloader-native-rebuild"
             ],
             "initfs": [
-              "/nix/store/zw570djm6lzllcdl79s45jnyy66rx3py-redox-initfs-native"
+              "/nix/store/3rkb1m7wlyv0nqnmifzpd7jqh334pym1-redox-initfs-native"
             ],
             "kernel": [
               "/nix/store/wp65wcyzdg6qwyn7p6vw5nnqwlsdh354-redox-kernel-native-rebuild"
@@ -138,14 +138,14 @@
           "index": 1,
           "phase": "native",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-1-native.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-1-native.serial.log",
             "present": true,
-            "size_bytes": 8647
+            "size_bytes": 8962
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-1-native.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-1-native.vmm.log",
             "present": true,
-            "size_bytes": 128
+            "size_bytes": 127
           }
         },
         {
@@ -163,36 +163,36 @@
           "index": 2,
           "phase": "rollback",
           "serial_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-2-rollback.serial.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-2-rollback.serial.log",
             "present": true,
-            "size_bytes": 8682
+            "size_bytes": 8684
           },
           "vmm_log": {
-            "path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/boot-2-rollback.vmm.log",
+            "path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/boot-2-rollback.vmm.log",
             "present": true,
-            "size_bytes": 128
+            "size_bytes": 127
           }
         }
       ],
-      "capture_dir": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2",
-      "duration_seconds": 14831,
-      "excerpt_path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/excerpt.txt",
+      "capture_dir": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b",
+      "duration_seconds": 20546,
+      "excerpt_path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/excerpt.txt",
       "exit_code": 0,
-      "finished_at": "2026-12-01T13:52:27-05:00",
+      "finished_at": "2026-12-02T02:16:42-05:00",
       "flow": "native-rebuild-test",
       "git_dirty": false,
-      "git_rev": "8a68607",
-      "run_id": "20261201T094516-native-rebuild-test",
-      "started_at": "2026-12-01T09:45:16-05:00",
-      "summary_path": "/var/tmp/redox-self-hosting-captures/native-offline-8a68607-2/summary.json",
+      "git_rev": "a44915b",
+      "run_id": "20261201T203416-native-rebuild-test",
+      "started_at": "2026-12-01T20:34:16-05:00",
+      "summary_path": "/var/tmp/redox-self-hosting-captures/native-relibc-a44915b/summary.json",
       "test_counts": {
         "fail": 0,
         "failure_lines": [],
-        "pass": 167,
+        "pass": 177,
         "skip": 0,
         "tests_complete": true,
         "tests_started": true,
-        "total": 167
+        "total": 177
       },
       "verdict": "pass"
     },
@@ -413,5 +413,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-01T13:52:27-05:00"
+  "updated_at": "2026-12-02T02:16:42-05:00"
 }
