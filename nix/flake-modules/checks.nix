@@ -310,6 +310,115 @@ let
           touch $out
         '';
 
+      # The guest takes libc++'s, libc++abi's and libunwind's directories from
+      # the LLVM release the host's fork is based on and the libc headers
+      # llvm-pin.nix names, then applies llvm-runtimes.patch; the host builds
+      # its fork checkout after its recipe's source edits (configurePhase up
+      # to cmake) with its wchar_compat.h. The trees must agree. The guest
+      # recipe (native-userspace-build.nix) writes out the runtimes build's
+      # steps, so a change to the build files it follows or to the host
+      # recipe's phases fails here until the recipe and these hashes are
+      # updated.
+      libcxx-source-agreement =
+        let
+          host = packages.redox-libcxx;
+          pin = import ../pkgs/infrastructure/native-sources/llvm-pin.nix;
+          release =
+            name:
+            pkgs.fetchzip {
+              inherit (pin.${name}) url;
+              hash = pin.${name}.narHash;
+            };
+          libcFile =
+            path:
+            pkgs.fetchurl {
+              url = "${pin.libc.url}/${path}";
+              sha256 = pin.libc.files.${path};
+            };
+          libcFiles = builtins.attrNames pin.libc.files;
+          mirrored = {
+            "libcxx/CMakeLists.txt" = "be5dfd07d984548013b1d5a31c9ae20a9e50e27eb183b2050932cd12b24bac19";
+            "libcxx/include/CMakeLists.txt" =
+              "87d4948c453756efdb3d5d871cb7ea2f1fcbf6708a16275c23ad26dbe6d6ddfe";
+            "libcxx/include/__config_site.in" =
+              "a607aacbbe7ffca81cb3f4dbd1481829df80cdeee27f3108e5307d9eb17e1dc1";
+            "libcxx/src/CMakeLists.txt" = "2d461ae86a13dcde49004cc90fe4c9cc8954b48b085f65080d3d53a458f8fd30";
+            "libcxx/modules/CMakeLists.txt" =
+              "152f91182582c5bb38e5f7c052f805d64837262b61a265c01162e4e5000c0b81";
+            "libcxx/utils/generate_iwyu_mapping.py" =
+              "3a9c758cbcd52303f221a255252f3454812a11d74be4b8deaef245c97b1193ef";
+            "libcxx/utils/libcxx/header_information.py" =
+              "5bfddd34ee2bef39c8868e9d42c975fbc5db862384c09a3bfc0e202de50a566b";
+            "libcxxabi/CMakeLists.txt" = "bda155abae5bab843d7cd6dc0a485959ae51b2a72d261639b2a47f466b376be8";
+            "libcxxabi/include/CMakeLists.txt" =
+              "c385a2b92db7b5441f457034a89175a58714bad5cc18719b14a2035d8c152747";
+            "libcxxabi/src/CMakeLists.txt" = "4b6920fac0fb1faa78e12f8da347660cb233e1e8ffb5f4cdc5b13534d99ab507";
+            "libunwind/CMakeLists.txt" = "3e1dbc8cfca55611bd10ba7b3923da7353f0d0256a55367fe738e9da3417dfff";
+            "libunwind/include/CMakeLists.txt" =
+              "e39285768ad096f8e673e9fb9e385d5f56f7361277e82dc198479d032966708a";
+            "libunwind/src/CMakeLists.txt" = "f5179e5978c76634498026ee9a402bc5bdefbc05c7b03c636aae33af2690a46f";
+            "runtimes/CMakeLists.txt" = "041bf69b40a71359736c20a0dbc162be62a9f59ace9f89c87d0bc612956a1c7d";
+            "runtimes/cmake/Modules/WarningFlags.cmake" =
+              "94bee3b10a654a967a85a7bc48304dc6a0de470094a3c044be9dd3b524ffb39f";
+          };
+          # The host recipe's phases with store paths elided, which change with
+          # every input while the recipe text does not.
+          phases = builtins.unsafeDiscardStringContext (
+            lib.concatMapStrings (part: if builtins.isList part then "/nix/store/<hash>" else part) (
+              builtins.split "/nix/store/[0-9a-z]{32}" (host.configurePhase + host.buildPhase + host.installPhase)
+            )
+          );
+          phasesChanged =
+            builtins.hashString "sha256" phases
+            != "7063f0fe81fb33a63f1af862fed2fe047cd7133356b884b68c3c27ddaa1792a0";
+          # Its source edits: configurePhase from SRCDIR up to cmake.
+          edits = builtins.head (
+            lib.splitString "mkdir -p build && cd build" (lib.last (lib.splitString "SRCDIR=\"$(pwd)\"" phases))
+          );
+        in
+        pkgs.runCommand "check-libcxx-source-agreement" { nativeBuildInputs = [ pkgs.git ]; } ''
+          ${lib.optionalString phasesChanged ''
+            echo "libcxx-redox.nix's phases changed: update the libc++ recipe in native-userspace-build.nix and the hash here" >&2
+            exit 1
+          ''}
+          ${lib.concatStrings (
+            lib.mapAttrsToList (file: sha256: ''
+              echo "${sha256}  ${host.src}/${file}" | sha256sum -c --quiet - || {
+                echo "${file} changed: update the libc++ recipe in native-userspace-build.nix and its hash here" >&2
+                exit 1
+              }
+            '') mirrored
+          )}
+          mkdir -p guest/libcxx guest/libcxxabi guest/libunwind
+          for dir in include src modules vendor; do
+            cp -r ${release "libcxx"}/$dir guest/libcxx/
+          done
+          for dir in include src; do
+            cp -r ${release "libcxxabi"}/$dir guest/libcxxabi/
+            cp -r ${release "libunwind"}/$dir guest/libunwind/
+          done
+          ${lib.concatMapStrings (path: ''
+            mkdir -p guest/${builtins.dirOf path}
+            cp ${libcFile path} guest/${path}
+          '') libcFiles}
+          chmod -R u+w guest
+          (cd guest && git apply -p1 ${../pkgs/infrastructure/native-sources/llvm-runtimes.patch})
+          for dir in libcxx/include libcxx/src libcxx/modules libcxx/vendor libcxxabi/include libcxxabi/src \
+            libunwind/include libunwind/src ${toString libcFiles}; do
+            mkdir -p host/$(dirname $dir)
+            cp -r ${host.src}/$dir host/$dir
+          done
+          chmod -R u+w host
+          (
+            cd host
+            SRCDIR=$PWD
+            ${edits}
+          )
+          cp ${host.wcharCompat} host/wchar_compat.h
+          diff -r host guest
+          touch $out
+        '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

@@ -667,6 +667,7 @@ let
         "sources/redoxfs.patch",
         "sources/netutils.patch",
         "sources/relibc.patch",
+        "sources/llvm-runtimes.patch",
         "sources/pins.json",
     ):
         expect(rel)
@@ -680,6 +681,14 @@ let
         checked.append(f"sources/pins.json:{pin}")
         if not isinstance(pins.get(pin), dict) or "rev" not in pins[pin]:
             missing.append(f"sources/pins.json:{pin} (no pinned revision)")
+    llvm = pins.get("llvm") if isinstance(pins.get("llvm"), dict) else {}
+    for part in ("libcxx", "libcxxabi", "libunwind"):
+        checked.append(f"sources/pins.json:llvm.{part}")
+        if not isinstance(llvm.get(part), dict) or "narHash" not in llvm[part]:
+            missing.append(f"sources/pins.json:llvm.{part} (no pinned release hash)")
+    checked.append("sources/pins.json:llvm.libc")
+    if not isinstance(llvm.get("libc"), dict) or not llvm["libc"].get("files"):
+        missing.append("sources/pins.json:llvm.libc (no pinned libc headers)")
 
     required_manifest_paths = {
         "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],

@@ -342,8 +342,8 @@ RUST
   # One bounded step per source so a stall names the fetch or patch it is in.
   # userutils is the pinned checkout itself, fetched while evaluating its vendor.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
-    baseVendor base bootstrapVendor bootstrap relibcVendor relibc ionVendor ion redoxfsVendor redoxfs \
-    netutilsVendor netutils userutilsVendor; do
+    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ionVendor ion redoxfsVendor \
+    redoxfs netutilsVendor netutils userutilsVendor; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
   # Evaluate each graph piece, then the whole system, before the long build.
@@ -353,10 +353,13 @@ RUST
       --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
   done
   require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
-  # relibc from the guest's sources and programs linked against it, which the
-  # system graph links into the toplevel; named and bounded here.
+  # relibc and libc++ from the guest's sources and programs linked against
+  # them, which the system graph links into the toplevel; named and bounded
+  # here.
   require guest-relibc-proof bounded 10800 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).relibcProof"
+  require guest-libcxx-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).libcxxProof"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild
@@ -485,6 +488,17 @@ RUST
   done
   # The dynamic program's ld.so is the guest-built one, not the seed's /lib.
   check relibc-dynamic-interpreter contains "$relibc_proof/hello-c-dynamic.elf" \
+    '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
+
+  # C++ programs linked against the guest-built libc++ and relibc.
+  local libcxx_proof="$expected/native-libcxx-proof"
+  require native-libcxx-proof test -x "$libcxx_proof/bin/hello-cxx-static"
+  for program in hello-cxx-static hello-cxx-dynamic; do
+    check "libcxx-$program-runs" bounded 120 run_to "$work/libcxx-$program.out" "$libcxx_proof/bin/$program"
+    check "libcxx-$program-output" test "$(<"$work/libcxx-$program.out")" = 'libcxx-native-proof: caught 1'
+    artifact "libcxx-$program" "$work/libcxx-$program.out"
+  done
+  check libcxx-dynamic-interpreter contains "$libcxx_proof/hello-cxx-dynamic.elf" \
     '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
 
   # Compare actual init consumer files against the generated root-files tree,

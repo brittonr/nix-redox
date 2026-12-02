@@ -1,8 +1,9 @@
 # Guest-side preparation of the kernel, bootloader, initfs tools, base,
-# bootstrap, relibc, ion, redoxfs, netutils, userutils and Snix source bundles
-# from pinned upstream sources. Evaluated by Snix inside Redox; the host
-# supplies only `pins` (from flake.lock), the patches and lock files in this
-# directory and, for Snix, snix-redox's own source.
+# bootstrap, relibc, libc++, ion, redoxfs, netutils, userutils and Snix source
+# bundles from pinned upstream sources. Evaluated by Snix inside Redox; the
+# host supplies only `pins` (from flake.lock and the pin files beside this
+# one), the patches and lock files in this directory and, for Snix,
+# snix-redox's own source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -77,6 +78,27 @@ let
   # which replaces upstream's.
   bootstrapLock = ./bootstrap-Cargo.lock;
   relibcUpstream = fetch pins.relibc;
+  # Fetched while building, like rust-src: an LLVM release tarball and the
+  # LLVM libc headers libc++ includes, each checked against llvm-pin.nix.
+  llvmRelease = name: derivation {
+    name = "llvm-${name}-src";
+    system = "builtin";
+    builder = "builtin:fetchurl";
+    url = upstream pins.llvm.${name}.url;
+    unpack = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = pins.llvm.${name}.narHash;
+  };
+  llvmLibcFile = path: derivation {
+    name = "llvm-${builtins.baseNameOf path}";
+    system = "builtin";
+    builder = "builtin:fetchurl";
+    url = upstream "${pins.llvm.libc.url}/${path}";
+    outputHashMode = "flat";
+    outputHashAlgo = "sha256";
+    outputHash = pins.llvm.libc.files.${path};
+  };
   ionUpstream = fetch pins.ion;
   # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
   # replaces upstream's.
@@ -259,6 +281,36 @@ in
     name = "relibc-vendor";
     lockFiles = [ "${relibcUpstream}/Cargo.lock" ];
     stagedLocks = [ rustLock ];
+  };
+
+  # libc++, libc++abi and libunwind (nix/pkgs/userspace/libcxx-redox.nix): the
+  # directories of the release trees the guest recipe builds and installs
+  # from, the LLVM libc headers libc++'s from_chars includes, then
+  # llvm-runtimes.patch (the Redox fork's changes and the host recipe's source
+  # edits).
+  llvmRuntimes = derivation {
+    name = "llvm-runtimes-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" (''
+      set -eu
+      mkdir -p "$out/libcxx" "$out/libcxxabi" "$out/libunwind"
+      for dir in include src modules vendor; do
+        cp -r ${llvmRelease "libcxx"}/$dir "$out/libcxx/$dir"
+      done
+      for dir in include src; do
+        cp -r ${llvmRelease "libcxxabi"}/$dir "$out/libcxxabi/$dir"
+        cp -r ${llvmRelease "libunwind"}/$dir "$out/libunwind/$dir"
+      done
+    '' + builtins.concatStringsSep "" (map (path: ''
+      mkdir -p "$out/${builtins.dirOf path}"
+      cp ${llvmLibcFile path} "$out/${path}"
+    '') (builtins.attrNames pins.llvm.libc.files)) + ''
+      chmod -R u+w "$out"
+      cd "$out"
+      git apply -p1 ${./llvm-runtimes.patch}
+    '') ];
   };
 
   # Userspace for the native initfs. Their git dependencies (liner, calc, nix,

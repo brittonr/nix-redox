@@ -26,6 +26,8 @@ in
   # relibc's submodules (nix/pkgs/system/relibc.nix).
   openlibm = git "openlibm-src";
   dlmalloc-rs = git "dlmalloc-rs-src";
+  # libc++, libc++abi and libunwind: LLVM release tarballs and libc headers.
+  llvm = import ./llvm-pin.nix;
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
   netutils = git "netutils-src";

@@ -22,11 +22,19 @@ let
     ++ (if has "netutils.patch" then [ set.netutilsVendor set.userutilsVendor ] else [ ])
     ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
   gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);
+  # The LLVM release tarballs and libc headers (llvm-pin.nix) for libc++.
+  llvmFiles =
+    if has "llvm-runtimes.patch" then
+      map (name: { inherit (pins.llvm.${name}) url narHash; }) [ "libcxx" "libcxxabi" "libunwind" ]
+      ++ map (path: { url = "${pins.llvm.libc.url}/${path}"; sha256 = pins.llvm.libc.files.${path}; })
+        (builtins.attrNames pins.llvm.libc.files)
+    else [ ];
 in
 {
   git = map (pin: { inherit (pin) url rev; }) gitPins
     ++ builtins.concatMap (v: v.mirrorSources.git) vendors;
   # sha256 is the hex file hash; narHash is the hash of the unpacked tree.
   files = builtins.concatMap (v: v.mirrorSources.files) vendors
-    ++ [ { inherit (pins.rust-src) url; narHash = pins.rust-src.sha256; } ];
+    ++ [ { inherit (pins.rust-src) url; narHash = pins.rust-src.sha256; } ]
+    ++ llvmFiles;
 }

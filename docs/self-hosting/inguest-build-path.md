@@ -50,16 +50,18 @@ shares the init-script, PCI and initfs renderers with the host module system.
 - The native graph is exercised by `native-rebuild-test`, `kernel-rebuild-test`
   and `self-hosting-test`; extending it keeps one tested path.
 
-The kernel, bootloader, initfs tools, `base`, `bootstrap`, `relibc`, `ion`,
-`redoxfs`, `netutils`, `userutils` and Snix sources are
+The kernel, bootloader, initfs tools, `base`, `bootstrap`, `relibc`, libc++,
+`ion`, `redoxfs`, `netutils`, `userutils` and Snix sources are
 prepared in the guest. The images carry only recipes, unified patches, the
 repository's lock files and `pins.json`, which
-takes the Git revisions and NAR hashes from `flake.lock`
-(`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
+takes the Git revisions and NAR hashes from `flake.lock` and the pin files
+beside it (`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
 
 - fetches the pinned trees with `git` over HTTPS and applies the patches with
   `git apply` (seeds before relibc's `strrchr` fix crash GNU `patch`);
 - downloads the nightly toolchain's unmodified `rust-src` component;
+- downloads the LLVM 21.1.2 release tarballs of libc++, libc++abi and
+  libunwind and the LLVM libc headers libc++ includes (`llvm-pin.nix`);
 - downloads every crates.io dependency from the `Cargo.lock` files, verifying
   each against its lock checksum, and fetches git dependencies at their locked
   commits;
@@ -81,6 +83,21 @@ std) against that relibc, runs them while building and again after the
 rebuild, and links the proof into the generation as `native-relibc-proof`.
 Everything else still links against the seed's sysroot.
 
+It builds libc++, libc++abi and libunwind against that relibc with the seed's
+clang. The seed has cmake but not the Python LLVM's runtimes build requires,
+so the recipe writes out the steps that build runs for the host recipe
+(`nix/pkgs/userspace/libcxx-redox.nix`): its compile commands, archive order,
+configured headers and install layout. Run on the host with the host's clang
+and the host build's directory path, the recipe's output is byte-identical to
+the host's libc++. A C++
+hello (iostream, `std::string`, an exception) links statically and
+dynamically against the guest libc++ and relibc, runs while building and after
+the rebuild, and is linked into the generation as `native-libcxx-proof`.
+Catching that exception in the static program needs relibc's
+`patch-relibc-static-dl-iterate-phdr.patch`: without ld.so, relibc's
+`dl_iterate_phdr` reported no objects, so libunwind found no
+`PT_GNU_EH_FRAME` and every throw aborted.
+
 ## Scope
 
 Built in the guest:
@@ -89,8 +106,9 @@ Built in the guest:
 - initfs tools, `base`, `bootstrap`, `ion`, `redoxfs`, `netutils` and
   `userutils` for the initfs, initfs archive, `/etc`,
   init scripts, PCI configuration;
-- relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`), not yet
-  used by the rest of the graph;
+- relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`) and
+  libc++ (`libc++.a`, `libc++abi.a`, `libunwind.a`, headers and modules), not
+  yet used by the rest of the graph;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;
@@ -147,6 +165,9 @@ patched crates.
 bundle's combined tree differs from the host tree. `relibc-source-agreement`
 fails if `git apply` of the host's relibc patch series gives a different tree
 from the host's, or if relibc's Makefile or build scripts change under the
-guest recipe that writes their steps out. The kernel builder
+guest recipe that writes their steps out. `libcxx-source-agreement` fails if
+the LLVM release trees and libc headers with `llvm-runtimes.patch` differ
+from the host's fork after its recipe's source edits, or if the runtimes
+build files or the host recipe's phases change. The kernel builder
 assembles trampolines with the seed's native NASM. The native graph does not
 yet rebuild every stage0 tool or userspace package.

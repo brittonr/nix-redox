@@ -37,4 +37,8 @@
   # Embedded copies grow the shared file table and environ; give every
   # copy ld.so's heap so one dlmalloc never frees another's chunks.
   ./patch-relibc-dso-shared-allocator.patch
+  # A static program has no ld.so, so dl_iterate_phdr reported nothing and
+  # libunwind found no PT_GNU_EH_FRAME: every C++ throw aborted. Report the
+  # executable from AT_PHDR/AT_PHNUM, as musl does.
+  ./patch-relibc-static-dl-iterate-phdr.patch
 ]

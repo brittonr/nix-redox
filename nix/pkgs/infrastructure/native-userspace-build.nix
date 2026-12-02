@@ -1,6 +1,6 @@
 # Evaluated by Snix inside Redox: base, bootstrap, ion, redoxfs, netutils,
-# userutils and relibc for the native system. Their sources, locks and vendor
-# directories are prepared in the guest from pinned upstream sources
+# userutils, relibc and libc++ for the native system. Their sources, locks and
+# vendor directories are prepared in the guest from pinned upstream sources
 # (native-kernel-rebuild's sources/), like the initfs tools.
 let
   tools = import ./stage0-tools.nix;
@@ -55,6 +55,12 @@ let
     resource=(${tools.llvm}/lib/clang/*)
     clang="${tools.llvm}/bin/clang --target=x86_64-unknown-redox -no-canonical-prefixes -resource-dir $resource"
   '';
+  # The host's clang (nixpkgs' upstream LLVM) has no Redox target and
+  # predefines neither the unix macros nor the float128 ones for it; the
+  # seed's clang (the Redox fork) does. libc++ is built, and its users
+  # compile, without them as on the host: with __unix__, libc++'s <locale>
+  # needs <nl_types.h> and catopen, which relibc lacks.
+  hostClangDefines = "-U__unix__ -U__unix -Uunix -U__FLOAT128__ -U__SIZEOF_FLOAT128__";
 
   # The C library, as nix/pkgs/system/relibc.nix builds it with relibc's
   # Makefile (`make all install`): the steps of the pinned Makefile and
@@ -222,9 +228,356 @@ let
       [[ $(<"$out/hello-rust.out") == "relibc-native-proof: rust 1" ]]
     '') ];
   };
+
+  # libc++, libc++abi and libunwind against the guest-built relibc, as
+  # nix/pkgs/userspace/libcxx-redox.nix builds them with LLVM's runtimes cmake
+  # build (static libraries with exceptions, threads and the Redox locale
+  # stubs). The seed has cmake but not the Python that build requires, so its
+  # steps are written out here: the compile commands of its static targets
+  # (cmake's flags for the host recipe's options, CMAKE_C_FLAGS and
+  # CMAKE_CXX_FLAGS among them), llvm-ar and llvm-ranlib over its member
+  # order, the files it configures and its install layout. The sources are
+  # the host's tree (llvm-runtimes.patch makes the host recipe's edits); the
+  # libcxx-source-agreement check fails when the build files followed here
+  # change.
+  libcxx = derivation {
+    name = "libcxx-native";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    source = sources.llvmRuntimes;
+    inherit relibc;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      shopt -s globstar dotglob
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
+      # The seed's clang: on Redox it cannot find its own resource directory.
+      resource=(${tools.llvm}/lib/clang/*)
+      cc=(${tools.llvm}/bin/clang -no-canonical-prefixes -resource-dir "$resource" ${hostClangDefines})
+      cxx=("''${cc[@]}" --driver-mode=g++)
+      sysroot="$relibc/x86_64-unknown-redox"
+      # cmake's source and build directories.
+      R="$TMPDIR/llvm-project"
+      B="$R/build"
+      v1="$B/include/c++/v1"
+      cp -r "$source" "$R"
+      chmod -R u+w "$R"
+      mkdir -p "$B/lib" "$B/unwind" "$B/cxxabi" "$B/cxx/filesystem" "$B/cxx/ryu" "$B/cxx/experimental"
+
+      # A list in a CMakeLists.txt: the entries after `set(NAME` up to `)`.
+      cmake_list() {
+        local line found=0
+        while IFS= read -r line; do
+          line=''${line#"''${line%%[![:space:]]*}"}
+          if ((found)); then
+            [[ $line == ")"* ]] && return
+            if [[ -n $line && $line != "#"* ]]; then printf '%s\n' "$line"; fi
+          elif [[ $line == "set($2" ]]; then
+            found=1
+          fi
+        done < "$1"
+      }
+      # cmake's install of listed files: the directory SRC is copied in one
+      # step, then the files LIST does not name are removed.
+      install_listed() {
+        local src=$1 dest=$2 file
+        shift 2
+        local -A listed=()
+        for file; do
+          listed[$file]=1
+          [[ -f $src/$file ]]
+        done
+        mkdir -p "$dest"
+        cp -r "$src/." "$dest/"
+        for file in "$dest"/**; do
+          if [[ -f $file && -z ''${listed[''${file#"$dest/"}]:-} ]]; then rm "$file"; fi
+        done
+      }
+      # configure_file(@ONLY) over these values: #cmakedefine and
+      # #cmakedefine01 lines and @VAR@ references. __config_site's values are
+      # those cmake derives from the host recipe's options.
+      declare -A config=(
+        [_LIBCPP_ABI_VERSION]=1 [_LIBCPP_ABI_NAMESPACE]=__1 [_LIBCPP_HAS_THREADS]=1
+        [_LIBCPP_HAS_MONOTONIC_CLOCK]=1 [_LIBCPP_HAS_TERMINAL]=1 [_LIBCPP_HAS_THREAD_API_PTHREAD]=1
+        [_LIBCPP_HAS_FILESYSTEM]=1 [_LIBCPP_HAS_RANDOM_DEVICE]=1 [_LIBCPP_HAS_LOCALIZATION]=1
+        [_LIBCPP_HAS_WIDE_CHARACTERS]=1 [_LIBCPP_PSTL_BACKEND_STD_THREAD]=1
+        [_LIBCPP_HARDENING_MODE_DEFAULT]=2
+        [LIBCXX_CONFIG_SITE_MODULE_ENTRY]='textual header "__config_site"'
+        [LIBCXX_MODULE_RELATIVE_PATH]=../share/libc++/v1
+      )
+      # Glob matching only: the guest's bash regex (relibc's regcomp) left
+      # __config_site's #cmakedefine lines unconfigured.
+      configure() {
+        local line name rest out var
+        while IFS= read -r line || [[ -n $line ]]; do
+          if [[ $line == "#cmakedefine01 "* ]]; then
+            name=''${line#"#cmakedefine01 "}
+            name=''${name%% *}
+            if [[ -n ''${config[$name]:-} ]]; then line="#define $name 1"; else line="#define $name 0"; fi
+          elif [[ $line == "#cmakedefine "* ]]; then
+            rest=''${line#"#cmakedefine "}
+            name=''${rest%% *}
+            rest=''${rest:''${#name}}
+            if [[ -n ''${config[$name]:-} ]]; then line="#define $name$rest"; else line="/* #undef $name */"; fi
+          fi
+          out=
+          while [[ $line == *@*@* ]]; do
+            out+=''${line%%@*}
+            rest=''${line#*@}
+            var=''${rest%%@*}
+            if [[ -n $var && $var != *[!A-Za-z0-9_]* ]]; then
+              out+=''${config[$var]:-}
+              line=''${rest#*@}
+            else
+              out+=@
+              line=$rest
+            fi
+          done
+          printf '%s\n' "$out$line"
+        done < "$1" > "$2"
+      }
+      # generate_iwyu_mapping.py's IWYU_mapping: the public headers a libc++
+      # header maps to, in `public`.
+      iwyu() {
+        public=()
+        case $1 in
+        __cxx03/?* | __debug_utils/?* | __fwd/get.h* | __pstl/?* | __support/?* | __utility/private_constructor_tag.h*) ;;
+        __bits) public=(bits) ;;
+        __bit_reference | __fwd/bit_reference.h) public=(bitset vector) ;;
+        __configuration/?* | __config) public=(version) ;;
+        __hash_table) public=(unordered_map unordered_set) ;;
+        __locale | __locale_dir/?*) public=(locale) ;;
+        __math/?*) public=(cmath) ;;
+        __node_handle) public=(map set unordered_map unordered_set) ;;
+        __split_buffer) public=(deque vector) ;;
+        __thread/support.h* | __thread/support/?*) public=(atomic mutex semaphore thread) ;;
+        __tree) public=(map set) ;;
+        __fwd/byte.h) public=(cstddef) ;;
+        __fwd/pair.h) public=(utility) ;;
+        __fwd/subrange.h) public=(ranges) ;;
+        __fwd/fstream.h* | __fwd/ios.h* | __fwd/istream.h* | __fwd/ostream.h* | __fwd/sstream.h* | __fwd/streambuf.h*)
+          public=(iosfwd) ;;
+        __fwd/?*.h*)
+          name=''${1#__fwd/}
+          public=("''${name%.h*}")
+          ;;
+        __[!/]*/?*)
+          name=''${1#__}
+          public=("''${name%%/*}")
+          ;;
+        esac
+      }
+
+      # generate-cxx-headers and generate-cxxabi-headers: the build's include
+      # directory, which the libraries compile against and install.
+      cmake_list "$R/libcxx/include/CMakeLists.txt" files > "$TMPDIR/headers.txt"
+      mapfile -t headers < "$TMPDIR/headers.txt"
+      install_listed "$R/libcxx/include" "$v1" "''${headers[@]}"
+      configure "$R/libcxx/include/__config_site.in" "$v1/__config_site"
+      # The host recipe's addition to the configured __config_site.
+      printf '%s\n' "" "  // Redox OS (relibc) has clock_gettime with CLOCK_MONOTONIC" \
+        "  #ifndef _LIBCPP_HAS_CLOCK_GETTIME" "  #define _LIBCPP_HAS_CLOCK_GETTIME" "  #endif" >> "$v1/__config_site"
+      cp "$R/libcxx/vendor/llvm/default_assertion_handler.in" "$v1/__assertion_handler"
+      configure "$R/libcxx/include/module.modulemap.in" "$v1/module.modulemap"
+      for path in "$R"/libcxx/include/**; do
+        name=''${path##*/}
+        [[ -f $path && $name == [_a-z]* ]] || continue
+        case $name in module.modulemap.in | CMakeLists.txt | libcxx.imp | __config_site.in) continue ;; esac
+        header=''${path#"$R/libcxx/include/"}
+        iwyu "$header"
+        for name in "''${public[@]}"; do
+          printf '%s\t%s\n' "$header" "$name"
+        done
+      done > "$TMPDIR/iwyu.txt"
+      LC_ALL=C sort "$TMPDIR/iwyu.txt" > "$TMPDIR/iwyu-sorted.txt"
+      {
+        echo "["
+        while IFS=$'\t' read -r header name; do
+          printf '  { include: [ "<%s>", "private", "<%s>", "public" ] },\n' "$header" "$name"
+        done < "$TMPDIR/iwyu-sorted.txt"
+        echo "]"
+      } > "$v1/libcxx.imp"
+      cp "$R/libcxxabi/include/cxxabi.h" "$R/libcxxabi/include/__cxxabi_config.h" "$v1/"
+
+      # The host recipe's CMAKE_C_FLAGS and CMAKE_CXX_FLAGS (its compiler
+      # target and sysroot first), the runtimes build's LLVM and Release flags
+      # for C and C++, and the libraries' shared warnings.
+      target=(--target=x86_64-unknown-redox "--sysroot=$sysroot")
+      cflags=("''${target[@]}" -D__redox__ -D_LIBUNWIND_USE_DL_ITERATE_PHDR=1 -fPIC "-I$sysroot/include"
+        -include "$R/wchar_compat.h")
+      cxxflags=("''${target[@]}" -D__redox__ -D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE -D_LIBUNWIND_USE_DL_ITERATE_PHDR=1
+        -fPIC "-I$sysroot/include" -include "$R/wchar_compat.h" "-I$R/libc" "-I$R/libc-stubs")
+      llvmc=(-Werror=date-time -Werror=unguarded-availability-new -Wall -Wextra -Wno-unused-parameter
+        -Wwrite-strings -Wcast-qual -Wmissing-field-initializers -Wimplicit-fallthrough -Wcovered-switch-default
+        -Wstring-conversion -Wmisleading-indentation -Wctad-maybe-unsupported -ffunction-sections -fdata-sections
+        -O3 -DNDEBUG)
+      llvmcxx=(-fvisibility-inlines-hidden -Werror=date-time -Werror=unguarded-availability-new -Wall -Wextra
+        -Wno-unused-parameter -Wwrite-strings -Wcast-qual -Wmissing-field-initializers -Wimplicit-fallthrough
+        -Wcovered-switch-default -Wno-noexcept-type -Wnon-virtual-dtor -Wdelete-non-virtual-dtor -Wsuggest-override
+        -Wstring-conversion -ffunction-sections -fdata-sections -O3 -DNDEBUG)
+      warn=(-Wall -Wextra -Wnewline-eof -Wshadow -Wwrite-strings -Wno-unused-parameter -Wno-long-long
+        -Werror=return-type -Wextra-semi -Wundef -Wunused-template -Wformat-nonliteral -Wzero-length-array
+        -Wdeprecated-redundant-constexpr-static-def -Wno-nullability-completeness -Wno-user-defined-literals
+        -Wno-covered-switch-default -Wno-suggest-override -Wno-error)
+      stdc=(-D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D__STDC_LIMIT_MACROS)
+      prefixmap="-fdebug-prefix-map=$v1=$R/libcxx/include"
+      # llvm-ar qc and llvm-ranlib, as cmake archives each library.
+      archive() {
+        ${tools.llvm}/bin/llvm-ar qc "$@"
+        ${tools.llvm}/bin/llvm-ranlib "$1"
+      }
+
+      # unwind_static: C++, C and assembly. cmake gives the assembly neither
+      # CMAKE_C_FLAGS nor a target, so it builds for the compiler's default.
+      defs=(-D_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER -D_LIBUNWIND_LINK_DL_LIB -D_LIBUNWIND_LINK_PTHREAD_LIB "''${stdc[@]}"
+        "-I$R/libunwind/include")
+      opts=(-fPIC -Werror=return-type -funwind-tables -nostdinc++ -D_DEBUG -UNDEBUG -D_LIBUNWIND_IS_NATIVE_ONLY
+        "''${warn[@]}" -pedantic -fno-rtti)
+      objects=()
+      for src in libunwind.cpp Unwind-EHABI.cpp Unwind-seh.cpp; do
+        "''${cxx[@]}" "''${target[@]}" "''${defs[@]}" "''${cxxflags[@]}" "''${llvmcxx[@]}" -std=c++17 "''${opts[@]}" \
+          -fstrict-aliasing -fno-exceptions -fno-rtti -o "$B/unwind/$src.obj" -c "$R/libunwind/src/$src"
+        objects+=("$B/unwind/$src.obj")
+      done
+      for src in UnwindLevel1.c UnwindLevel1-gcc-ext.c Unwind-sjlj.c Unwind-wasm.c; do
+        "''${cc[@]}" "''${target[@]}" "''${defs[@]}" "''${cflags[@]}" "''${llvmc[@]}" "''${opts[@]}" -std=c99 -fexceptions \
+          -o "$B/unwind/$src.obj" -c "$R/libunwind/src/$src"
+        objects+=("$B/unwind/$src.obj")
+      done
+      for src in UnwindRegistersRestore.S UnwindRegistersSave.S; do
+        "''${cc[@]}" "--sysroot=$sysroot" "''${defs[@]}" -O3 -DNDEBUG "''${opts[@]}" \
+          -o "$B/unwind/$src.obj" -c "$R/libunwind/src/$src"
+        objects+=("$B/unwind/$src.obj")
+      done
+      archive "$B/lib/libunwind.a" "''${objects[@]}"
+
+      # cxxabi_static.
+      defs=(-DHAVE___CXA_THREAD_ATEXIT_IMPL -DLIBCXX_BUILDING_LIBCXXABI -D_LIBCPP_BUILDING_LIBRARY
+        -D_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER -D_LIBCPP_HAS_THREAD_API_PTHREAD -D_LIBCXXABI_BUILDING_LIBRARY
+        -D_LIBCXXABI_LINK_PTHREAD_LIB "''${stdc[@]}" "-I$R/libunwind/include" "-I$R/libcxxabi/../libcxx/src"
+        "-I$R/libcxxabi/include" "-I$v1")
+      objects=()
+      for src in cxa_aux_runtime.cpp cxa_default_handlers.cpp cxa_demangle.cpp cxa_exception_storage.cpp \
+        cxa_guard.cpp cxa_handlers.cpp cxa_vector.cpp cxa_virtual.cpp stdlib_exception.cpp stdlib_stdexcept.cpp \
+        stdlib_typeinfo.cpp abort_message.cpp fallback_malloc.cpp private_typeinfo.cpp stdlib_new_delete.cpp \
+        cxa_exception.cpp cxa_personality.cpp; do
+        "''${cxx[@]}" "''${target[@]}" "''${defs[@]}" "''${cxxflags[@]}" "''${llvmcxx[@]}" -std=c++23 -nostdinc++ \
+          -fstrict-aliasing -funwind-tables -D_DEBUG -UNDEBUG "''${warn[@]}" -fsized-deallocation "$prefixmap" \
+          -o "$B/cxxabi/$src.obj" -c "$R/libcxxabi/src/$src"
+        objects+=("$B/cxxabi/$src.obj")
+      done
+      archive "$B/lib/libc++abi.a" "''${objects[@]}"
+
+      # cxx_static, with the host recipe's wchar_stubs_redox.cpp first, and
+      # cxx_experimental.
+      defs=(-DLIBCXX_BUILDING_LIBCXXABI -D_LIBCPP_BUILDING_LIBRARY -D_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER
+        -D_LIBCPP_LINK_PTHREAD_LIB -D_LIBCPP_LINK_RT_LIB -D_LIBCPP_REMOVE_TRANSITIVE_INCLUDES "''${stdc[@]}")
+      opts=(-std=c++23 -faligned-allocation -nostdinc++ -fvisibility-inlines-hidden -fvisibility=hidden
+        -fsized-deallocation "''${warn[@]}")
+      objects=()
+      for src in wchar_stubs_redox.cpp algorithm.cpp any.cpp bind.cpp call_once.cpp charconv.cpp chrono.cpp \
+        error_category.cpp exception.cpp expected.cpp filesystem/filesystem_clock.cpp \
+        filesystem/filesystem_error.cpp filesystem/path.cpp functional.cpp hash.cpp memory.cpp \
+        memory_resource.cpp new_handler.cpp new_helpers.cpp optional.cpp print.cpp random_shuffle.cpp \
+        ryu/d2fixed.cpp ryu/d2s.cpp ryu/f2s.cpp stdexcept.cpp string.cpp system_error.cpp typeinfo.cpp \
+        valarray.cpp variant.cpp vector.cpp verbose_abort.cpp atomic.cpp barrier.cpp \
+        condition_variable_destructor.cpp condition_variable.cpp future.cpp mutex_destructor.cpp mutex.cpp \
+        shared_mutex.cpp thread.cpp random.cpp fstream.cpp ios.cpp ios.instantiations.cpp iostream.cpp \
+        locale.cpp ostream.cpp regex.cpp strstream.cpp filesystem/directory_entry.cpp \
+        filesystem/directory_iterator.cpp filesystem/operations.cpp filesystem/int128_builtins.cpp; do
+        "''${cxx[@]}" "''${target[@]}" "''${defs[0]}" -DLIBC_NAMESPACE=__llvm_libc_common_utils "''${defs[@]:1}" \
+          "-I$R/libcxx/src" "-I$v1" "-I$R/libcxxabi/include" "''${cxxflags[@]}" "''${llvmcxx[@]}" "''${opts[@]}" \
+          "$prefixmap" -o "$B/cxx/$src.obj" -c "$R/libcxx/src/$src"
+        objects+=("$B/cxx/$src.obj")
+      done
+      archive "$B/lib/libc++.a" "''${objects[@]}"
+      objects=()
+      for src in experimental/keep.cpp experimental/log_hardening_failure.cpp; do
+        "''${cxx[@]}" "''${target[@]}" "''${defs[@]}" "-I$v1" "-I$R/libcxxabi/include" "''${cxxflags[@]}" \
+          "''${llvmcxx[@]}" "''${opts[@]}" -D_LIBCPP_ENABLE_EXPERIMENTAL "$prefixmap" \
+          -o "$B/cxx/$src.obj" -c "$R/libcxx/src/$src"
+        objects+=("$B/cxx/$src.obj")
+      done
+      archive "$B/lib/libc++experimental.a" "''${objects[@]}"
+
+      # make install: libunwind's headers, the build's include directory, the
+      # libraries, and the std modules with their manifest.
+      mkdir -p "$out/include/c++" "$out/lib"
+      cp -r "$R/libunwind/include/." "$out/include/"
+      rm "$out/include/CMakeLists.txt"
+      cp -r "$v1" "$out/include/c++/v1"
+      cp "$B/lib/libunwind.a" "$B/lib/libc++abi.a" "$B/lib/libc++.a" "$B/lib/libc++experimental.a" "$out/lib/"
+      configure "$R/libcxx/modules/modules.json.in" "$out/lib/libc++.modules.json"
+      cmake_list "$R/libcxx/modules/CMakeLists.txt" LIBCXX_MODULE_STD_SOURCES > "$TMPDIR/std.txt"
+      cmake_list "$R/libcxx/modules/CMakeLists.txt" LIBCXX_MODULE_STD_COMPAT_SOURCES > "$TMPDIR/std-compat.txt"
+      mapfile -t std < "$TMPDIR/std.txt"
+      mapfile -t compat < "$TMPDIR/std-compat.txt"
+      modules="$out/share/libc++/v1"
+      install_listed "$R/libcxx/modules" "$modules" "''${std[@]}" "''${compat[@]}"
+      config[LIBCXX_MODULE_STD_INCLUDE_SOURCES]=$(printf '#include "%s"\n' "''${std[@]}")$'\n'
+      config[LIBCXX_MODULE_STD_COMPAT_INCLUDE_SOURCES]=$(printf '#include "%s"\n' "''${compat[@]}")$'\n'
+      configure "$R/libcxx/modules/std.cppm.in" "$modules/std.cppm"
+      configure "$R/libcxx/modules/std.compat.cppm.in" "$modules/std.compat.cppm"
+    '' ];
+  };
+
+  # A C++ program (iostream, std::string, an exception thrown and caught)
+  # built with the seed's clang against the guest-built libc++ and relibc:
+  # static, and dynamic with the guest's ld.so and libc.so through PT_INTERP
+  # and RUNPATH (libc++ is static only, as on the host). Each runs here and
+  # again in run-native-system-rebuild-test.sh.
+  libcxxProof = derivation {
+    name = "libcxx-native-proof";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    inherit relibc libcxx;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" (''
+      set -eu
+    '' + clang + ''
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
+      export PI_LLD_REAL=${tools.llvm}/bin/ld.lld
+      lib="$relibc/x86_64-unknown-redox/lib"
+      ld=${tools.lldWrapper}/bin/lld-wrapper
+      mkdir -p "$out/bin"
+      cd "$TMPDIR"
+      printf '%s\n' '#include <iostream>' '#include <stdexcept>' '#include <string>' \
+        'int main(int argc, char **argv) {' \
+        '  std::string message = "libcxx-native-proof:";' \
+        '  try {' \
+        '    throw std::runtime_error(argv[0][0] != 0 ? "caught" : "empty");' \
+        '  } catch (const std::exception &error) {' \
+        '    message += std::string(" ") + error.what();' \
+        '  }' \
+        '  std::cout << message << " " << argc << std::endl;' \
+        '  return 0;' '}' > hello.cpp
+      # The headers and Redox defines libc++ was built with.
+      cxx=($clang --driver-mode=g++ ${hostClangDefines} -nostdinc++ -nostdlibinc -isystem "$libcxx/include/c++/v1"
+        -isystem "$relibc/x86_64-unknown-redox/include" -D__redox__ -D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE
+        -include ${sources.llvmRuntimes}/wchar_compat.h -O2)
+      "''${cxx[@]}" -c hello.cpp -o hello.o
+      "''${cxx[@]}" -fPIE -c hello.cpp -o hello-pie.o
+      cxxlibs=(-L "$libcxx/lib" -lc++ -lc++abi -lunwind)
+      "$ld" -static --eh-frame-hdr -o "$out/bin/hello-cxx-static" "$lib/crt0.o" "$lib/crti.o" hello.o \
+        "''${cxxlibs[@]}" -L "$lib" -l:libc.a -l:libpthread.a "$lib/crtn.o"
+      # libc.so leaves openlibm's __mul[sdx]c3 undefined (relibcProof).
+      "$ld" -pie --eh-frame-hdr --allow-shlib-undefined -dynamic-linker "$lib/ld64.so.1" -rpath "$lib" \
+        -o "$out/bin/hello-cxx-dynamic" "$lib/crt0.o" "$lib/crti.o" hello-pie.o "''${cxxlibs[@]}" -L "$lib" -lc \
+        "$lib/crtn.o"
+
+      ${tools.llvm}/bin/llvm-readelf -l -d "$out/bin/hello-cxx-dynamic" > "$out/hello-cxx-dynamic.elf"
+      [[ $(<"$out/hello-cxx-dynamic.elf") == *"[Requesting program interpreter: $lib/ld64.so.1]"* ]]
+      for program in hello-cxx-static hello-cxx-dynamic; do
+        "$out/bin/$program" > "$out/$program.out"
+        [[ $(<"$out/$program.out") == "libcxx-native-proof: caught 1" ]]
+      done
+    '') ];
+  };
 in
 {
-  inherit relibc relibcProof;
+  inherit relibc relibcProof libcxx libcxxProof;
   # Every driver and daemon, laid out as nix/pkgs/system/base.nix installs
   # them. The target flags are base.nix's (rust-flags.nix systemRustFlags and
   # its panic=abort release profile); the sysroot's cc links, adding the CRT

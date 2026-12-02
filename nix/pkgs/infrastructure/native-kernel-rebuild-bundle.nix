@@ -14,8 +14,10 @@
 #       initfs-tools.patch, initfs-tools-workspace.toml, initfs-tools-Cargo.lock,
 #       base.patch, acpi.patch, bootstrap.patch, bootstrap-Cargo.lock,
 #       ion.patch, ion-Cargo.lock, redoxfs.patch, netutils.patch,
-#       relibc.patch (the host's relibc patch series, concatenated)
-#       pins.json  — upstream revisions and hashes from flake.lock
+#       relibc.patch (the host's relibc patch series, concatenated),
+#       llvm-runtimes.patch (libc++, libc++abi and libunwind)
+#       pins.json  — upstream revisions and hashes from flake.lock and
+#                    native-sources' pin files
 #
 # The guest fetches the pinned sources, rust-src and crates itself, applies the
 # patches and assembles the vendor directories. No host-prepared tree is staged.
@@ -59,6 +61,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${../../patches/redoxfs-fmap-generation.patch} $out/sources/redoxfs.patch
   cp ${./native-sources/netutils.patch} $out/sources/netutils.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") relibcPatches} > $out/sources/relibc.patch
+  cp ${./native-sources/llvm-runtimes.patch} $out/sources/llvm-runtimes.patch
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
   cp ${./run-native-kernel-rebuild-test.sh} $out/run-native-kernel-rebuild-test.sh
