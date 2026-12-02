@@ -117,6 +117,20 @@ let
     RESULT_LOG="$SERIAL_LOG"
     touch "$SERIAL_LOG"
 
+    # A busy host swaps a mostly idle guest out mid-run, and the guest's next
+    # step then crawls past its timeout. A user scope with MemoryLow keeps the
+    # guest's working set resident; it only protects anything when the host's
+    # user slices grant protection (britton-desktop sets MemoryLow on them).
+    # systemd-run --scope execs the VMM, so VM_PID stays the VMM's PID.
+    VM_SCOPE=()
+    VM_MEMORY_LOW=''${REDOX_VM_MEMORY_LOW:-3G}
+    if command -v systemd-run >/dev/null &&
+      systemd-run --user --scope --quiet -p MemoryLow=1 true 2>/dev/null; then
+      VM_SCOPE=(systemd-run --user --scope --quiet -p "MemoryLow=$VM_MEMORY_LOW")
+    else
+      VM_MEMORY_LOW=
+    fi
+
     record_vm_execution() {
       # argv.nul is lossless; command.sh retains the exact readable invocation.
       printf '%s\0' "''${VM_COMMAND[@]}" > "$ARTIFACT_DIR/argv.nul"
@@ -136,6 +150,7 @@ let
         echo "guest_image=$GUEST_IMAGE_SOURCE"
         echo "firmware=$FIRMWARE_SOURCE"
         echo "bootloader=$BOOTLOADER_SOURCE"
+        echo "memory_low=$VM_MEMORY_LOW"
       } > "$ARTIFACT_DIR/machine.env"
       ${pkgs.coreutils}/bin/sha256sum "$GUEST_IMAGE_SOURCE" "$FIRMWARE_SOURCE" \
         ''${BOOTLOADER_SOURCE:+"$BOOTLOADER_SOURCE"} > "$ARTIFACT_DIR/identities.sha256"
@@ -342,7 +357,7 @@ let
         "''${QEMU_EXTRA_ARGS[@]}"
       )
       record_vm_execution || exit $?
-      "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
+      "''${VM_SCOPE[@]}" "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
       VM_PID=$!
       ${lib.optionalString shellProbe ''
         mkfifo "$WORK_DIR/serial-input"
@@ -381,7 +396,7 @@ let
         ${extraArgs}
       )
       record_vm_execution || exit $?
-      "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
+      "''${VM_SCOPE[@]}" "''${VM_COMMAND[@]}" &>"$WORK_DIR/vmm.log" &
       VM_PID=$!
     '';
 
