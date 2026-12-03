@@ -31,6 +31,8 @@ let
     else [ ];
   # nixpkgs' ninja release tarball (ninja-pin.nix).
   ninjaFiles = if has "ninja.patch" then [ { inherit (pins.ninja) url narHash; } ] else [ ];
+  # nixpkgs' python3 release tarball (cpython-pin.nix).
+  cpythonFiles = if has "cpython.patch" then [ { inherit (pins.cpython) url narHash; } ] else [ ];
 in
 {
   git = map (pin: { inherit (pin) url rev; }) gitPins
@@ -38,5 +40,5 @@ in
   # sha256 is the hex file hash; narHash is the hash of the unpacked tree.
   files = builtins.concatMap (v: v.mirrorSources.files) vendors
     ++ [ { inherit (pins.rust-src) url; narHash = pins.rust-src.sha256; } ]
-    ++ llvmFiles ++ ninjaFiles;
+    ++ llvmFiles ++ ninjaFiles ++ cpythonFiles;
 }

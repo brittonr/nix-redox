@@ -30,6 +30,8 @@ in
   llvm = import ./llvm-pin.nix;
   # Ninja: nixpkgs' release tarball.
   ninja = import ./ninja-pin.nix;
+  # CPython: nixpkgs' python3 release tarball.
+  cpython = import ./cpython-pin.nix;
   ion = git "ion-src";
   redoxfs = git "redoxfs-src";
   netutils = git "netutils-src";

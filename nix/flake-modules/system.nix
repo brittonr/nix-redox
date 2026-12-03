@@ -669,6 +669,10 @@ let
         "sources/relibc.patch",
         "sources/llvm-runtimes.patch",
         "sources/ninja.patch",
+        "sources/cpython.patch",
+        "sources/cpython/pyconfig.h",
+        "sources/cpython/config.c",
+        "sources/cpython/steps",
         "sources/pins.json",
     ):
         expect(rel)
@@ -693,6 +697,9 @@ let
     checked.append("sources/pins.json:ninja")
     if not isinstance(pins.get("ninja"), dict) or "narHash" not in pins["ninja"]:
         missing.append("sources/pins.json:ninja (no pinned release hash)")
+    checked.append("sources/pins.json:cpython")
+    if not isinstance(pins.get("cpython"), dict) or "narHash" not in pins["cpython"]:
+        missing.append("sources/pins.json:cpython (no pinned release hash)")
 
     required_manifest_paths = {
         "kernel": ["build_file", "build_script", "guest_dir", "target", "patch"],

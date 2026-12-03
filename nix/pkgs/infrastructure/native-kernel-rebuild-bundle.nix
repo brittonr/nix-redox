@@ -17,7 +17,9 @@
 #       concatenated), netutils.patch,
 #       relibc.patch (the host's relibc patch series, concatenated),
 #       llvm-runtimes.patch (libc++, libc++abi and libunwind),
-#       ninja.patch (nixpkgs' ninja patches, then ninja-redox.patch)
+#       ninja.patch (nixpkgs' ninja patches, then ninja-redox.patch),
+#       cpython.patch (nixpkgs' python3 patches, then cpython-redox.patch),
+#       cpython/ (pyconfig.h, config.c and steps, from CPython's configure)
 #       pins.json  — upstream revisions and hashes from flake.lock and
 #                    native-sources' pin files
 #
@@ -38,6 +40,8 @@ let
   relibcPatches = import ../system/patches/relibc/series.nix;
   # nixpkgs' ninja patches (the host's ninja), then the Redox port's.
   ninjaPatches = pkgs.ninja.patches ++ [ ./native-sources/ninja-redox.patch ];
+  # nixpkgs' python3 patches (the host's python3), then the Redox port's.
+  cpythonPatches = pkgs.python3.patches ++ [ ./native-sources/cpython-redox.patch ];
 in
 pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   mkdir -p $out/kernel $out/bootloader $out/sources
@@ -67,6 +71,11 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") relibcPatches} > $out/sources/relibc.patch
   cp ${./native-sources/llvm-runtimes.patch} $out/sources/llvm-runtimes.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") ninjaPatches} > $out/sources/ninja.patch
+  cat ${lib.concatMapStringsSep " " (patch: "${patch}") cpythonPatches} > $out/sources/cpython.patch
+  mkdir $out/sources/cpython
+  cp ${./native-sources/cpython/pyconfig.h} $out/sources/cpython/pyconfig.h
+  cp ${./native-sources/cpython/config.c} $out/sources/cpython/config.c
+  cp ${./native-sources/cpython/steps} $out/sources/cpython/steps
   cp ${pkgs.writeText "pins.json" (builtins.toJSON sourcePins)} $out/sources/pins.json
 
   cp ${./run-native-kernel-rebuild-test.sh} $out/run-native-kernel-rebuild-test.sh

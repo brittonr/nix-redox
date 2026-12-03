@@ -51,7 +51,7 @@ shares the init-script, PCI and initfs renderers with the host module system.
   and `self-hosting-test`; extending it keeps one tested path.
 
 The kernel, bootloader, initfs tools, `base`, `bootstrap`, `relibc`, libc++,
-ninja, `ion`, `redoxfs`, `netutils`, `userutils` and Snix sources are
+ninja, CPython, `ion`, `redoxfs`, `netutils`, `userutils` and Snix sources are
 prepared in the guest. The images carry only recipes, unified patches, the
 repository's lock files and `pins.json`, which
 takes the Git revisions and NAR hashes from `flake.lock` and the pin files
@@ -62,7 +62,8 @@ beside it (`nix/pkgs/infrastructure/native-sources/`). During a rebuild Snix:
 - downloads the nightly toolchain's unmodified `rust-src` component;
 - downloads the LLVM 21.1.2 release tarballs of libc++, libc++abi and
   libunwind and the LLVM libc headers libc++ includes (`llvm-pin.nix`), and
-  the ninja release tarball nixpkgs builds (`ninja-pin.nix`);
+  the ninja and CPython release tarballs nixpkgs builds (`ninja-pin.nix`,
+  `cpython-pin.nix`);
 - downloads every crates.io dependency from the `Cargo.lock` files, verifying
   each against its lock checksum, and fetches git dependencies at their locked
   commits;
@@ -122,6 +123,35 @@ size did not change (`redoxfs-truncate-mtime.patch`), so every edge after the
 first looked older than its inputs and reran. The build sandbox's file proxy
 also reported times without nanoseconds; it now passes them through.
 
+It builds CPython 3.13.12 (nixpkgs' python3 release with nixpkgs' patches and
+`cpython-redox.patch`) with the seed's clang against the guest relibc, linked
+statically with every module configure enables for Redox built in. The seed
+has no sed, awk or Python for `configure` and the Makefile, so
+`native-sources/cpython/` carries what a host run of configure for
+`x86_64-unknown-redox` writes against the host's relibc (the guest relibc's
+sources and patches): `pyconfig.h`, the built-in module table
+`Modules/config.c`, and `steps`, the Makefile's compile, archive, link and
+freeze commands for `Programs/_freeze_module` and `python`, which the recipe
+runs in order. The frozen modules come from the C freezer it has just linked
+rather than from a build Python (the code objects are equal). Run on the host
+with the host's clang, the recipe's interpreter is byte-identical, apart from
+debug information, to the host Makefile's build linked in the same order.
+`zlib`, `_bz2`, `_lzma`, `_ssl`, `_hashlib`, `_ctypes`, `_sqlite3`, `readline`,
+`_curses`, `_dbm`, `_gdbm`, `_uuid`, `_tkinter` and `_multiprocessing` are
+missing (no library or relibc support); the standard library is installed
+without its tests and without `_sysconfigdata`. The proof, linked into the
+generation as `native-cpython-proof`, runs `python3 -c` printing a computed
+value, imports `math`, `_struct` and `select` (a `select` over a pipe), runs
+python3 as a `subprocess` child and runs a script over `re`, `collections`,
+`json` and `hashlib`, while building and after the rebuild. relibc's
+`patch-relibc-ioctl-variadic.patch` declares `ioctl` variadic, as glibc and
+musl do (`fcntl.ioctl` passes an integer), and `patch-relibc-times.patch`
+compiles `times()`, which `sys/times.h` declared but nothing defined; it fails
+with `ENOSYS`, as Redox accounts no per-process CPU time. `cpython-redox.patch`
+adds the Redox host to configure, includes `<sys/select.h>` in the select
+module (relibc's `<sys/types.h>` does not) and names relibc's
+`RLIMIT_NLIMITS` as `RLIM_NLIMITS`.
+
 ## Scope
 
 Built in the guest:
@@ -131,8 +161,9 @@ Built in the guest:
   `userutils` for the initfs, initfs archive, `/etc`,
   init scripts, PCI configuration;
 - relibc (headers, CRT objects, `libc.a`, `libc.so` and `ld64.so.1`),
-  libc++ (`libc++.a`, `libc++abi.a`, `libunwind.a`, headers and modules) and
-  ninja, not yet used by the rest of the graph;
+  libc++ (`libc++.a`, `libc++abi.a`, `libunwind.a`, headers and modules),
+  ninja and CPython (`python3` and its standard library), not yet used by the
+  rest of the graph;
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;
@@ -195,6 +226,12 @@ from the host's fork after its recipe's source edits, or if the runtimes
 build files or the host recipe's phases change. `ninja-source-agreement` fails
 if nixpkgs' ninja leaves `ninja-pin.nix`'s release, if its `configure.py`
 changes under the guest recipe, or if the guest's patched tree without
-`ninja-redox.patch` differs from nixpkgs' patched source. The kernel builder
+`ninja-redox.patch` differs from nixpkgs' patched source.
+`cpython-source-agreement` fails if nixpkgs' python3 leaves `cpython-pin.nix`'s
+release, if the guest's patched tree without `cpython-redox.patch` differs
+from nixpkgs' patched source, or if configure for `x86_64-unknown-redox`, run
+against the host's relibc, writes a different `pyconfig.h`,
+`Modules/config.c` or build `steps` from `native-sources/cpython/` (its
+`generated` attribute holds the files to review and copy). The kernel builder
 assembles trampolines with the seed's native NASM. The native graph does not
 yet rebuild every stage0 tool or userspace package.

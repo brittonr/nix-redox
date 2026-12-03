@@ -46,4 +46,11 @@
   # command this way). SETPGROUP also ignored a zero pgroup and passed the
   # child's proc fd where procmgr's setpgid takes its pid.
   ./patch-relibc-spawn-flags.patch
+  # ioctl() took a non-variadic `void *`, so C callers passing an integer
+  # argument (CPython's fcntl.ioctl) failed to compile. Variadic, as glibc
+  # and musl declare it.
+  ./patch-relibc-ioctl-variadic.patch
+  # sys/times.h declared times() but its module was never compiled, so every
+  # caller (CPython's os.times) failed to link. It now fails with ENOSYS.
+  ./patch-relibc-times.patch
 ]

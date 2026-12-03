@@ -462,6 +462,126 @@ let
           touch $out
         '';
 
+      # The guest builds the host's python3 (nixpkgs'): the release
+      # cpython-pin.nix names with nixpkgs' patches, then cpython-redox.patch,
+      # `git apply`d concatenated as native-kernel-rebuild-bundle.nix stages
+      # them. Without the Redox patch its tree must equal nixpkgs' patched
+      # source. The guest compiles without configure, from what configure
+      # writes for x86_64-unknown-redox (native-sources/cpython/): this runs
+      # that configure with clang against the host's relibc (the guest's
+      # relibc sources and patches) and fails when pyconfig.h, the builtin
+      # module table or the Makefile's build steps differ. After reviewing
+      # the diff, copy the regenerated files from
+      # .#checks.x86_64-linux.cpython-source-agreement.generated.
+      cpython-source-agreement =
+        let
+          pin = import ../pkgs/infrastructure/native-sources/cpython-pin.nix;
+          host = pkgs.python3;
+          dir = ../pkgs/infrastructure/native-sources;
+          redoxPatch = dir + "/cpython-redox.patch";
+          release = pkgs.fetchzip {
+            inherit (pin) url;
+            hash = pin.narHash;
+          };
+          pinned = host.version == pin.version && host.src.url == pin.url;
+          # As native-kernel-rebuild-bundle.nix concatenates them.
+          guestPatches = lib.concatMapStringsSep " " (patch: "${patch}") (host.patches ++ [ redoxPatch ]);
+          sysroot = "${packages.relibc}/x86_64-unknown-redox";
+          # configure's compiler: clang for Redox with relibc's headers (the
+          # guest recipe's flags); links compile each source, then ld.lld
+          # links statically with relibc's start files, as the recipe does.
+          cc = pkgs.writeShellScript "redox-cc" ''
+            cc=(${pkgs.llvmPackages.clang-unwrapped}/bin/clang --target=x86_64-unknown-redox -D__redox__ -nostdlibinc
+              -isystem ${sysroot}/include)
+            for arg in "$@"; do
+              case $arg in
+                -c | -S | -E | -M | -MM) exec "''${cc[@]}" "$@" ;;
+              esac
+            done
+            flags=() sources=() inputs=() link=() out=a.out
+            while (($#)); do
+              case $1 in
+                -o) out=$2; shift ;;
+                *.c | *.s | *.S) sources+=("$1") ;;
+                *.o | *.a) inputs+=("$1") ;;
+                -l* | -L*) link+=("$1") ;;
+                -Wl,*) IFS=, read -ra words <<<"''${1#-Wl,}"; link+=("''${words[@]}") ;;
+                -Xlinker) link+=("$2"); shift ;;
+                -static | -shared | -pthread | -rdynamic) ;;
+                *) flags+=("$1") ;;
+              esac
+              shift
+            done
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            for source in "''${sources[@]}"; do
+              "''${cc[@]}" "''${flags[@]}" -c "$source" -o "$tmp/''${#inputs[@]}.o" || exit
+              inputs+=("$tmp/''${#inputs[@]}.o")
+            done
+            ${pkgs.llvmPackages.lld}/bin/ld.lld -static --eh-frame-hdr -o "$out" ${sysroot}/lib/crt0.o \
+              ${sysroot}/lib/crti.o "''${inputs[@]}" -L ${sysroot}/lib "''${link[@]}" -l:libc.a -l:libpthread.a \
+              ${sysroot}/lib/crtn.o
+          '';
+          generated =
+            pkgs.runCommand "cpython-redox-configure"
+              {
+                nativeBuildInputs = [
+                  pkgs.git
+                  pkgs.gnumake
+                  host
+                  pkgs.llvmPackages.bintools-unwrapped
+                ];
+              }
+              ''
+                cp -r ${release} src
+                chmod -R u+w src
+                cat ${guestPatches} > cpython.patch
+                cd src
+                git apply -p1 ../cpython.patch
+                # Every module configure enables is built in; none needs a
+                # library beyond relibc (pkg-config would find the host's).
+                CC=${cc} AR=llvm-ar RANLIB=llvm-ranlib READELF=llvm-readelf PKG_CONFIG=false \
+                  MODULE_BUILDTYPE=static ./configure --host=x86_64-unknown-redox \
+                  --build=${pkgs.stdenv.buildPlatform.config} --with-build-python=python3 --prefix=/usr \
+                  --disable-shared --disable-ipv6 --disable-test-modules --without-ensurepip \
+                  ac_cv_file__dev_ptmx=no ac_cv_file__dev_ptc=no
+                make -n Programs/_freeze_module python > ../make-n.out
+                printf 'print-cflags:\n\t@echo $(PY_STDMODULE_CFLAGS)\n' > ../print.mk
+                mkdir $out
+                cp pyconfig.h Modules/config.c $out/
+                python3 ${dir + "/cpython/generate.py"} ${cc} "$(make -s -f Makefile -f ../print.mk print-cflags)" \
+                  < ../make-n.out > $out/steps
+              '';
+        in
+        pkgs.runCommand "check-cpython-source-agreement"
+          {
+            nativeBuildInputs = [ pkgs.git ];
+            passthru = { inherit generated; };
+          }
+          ''
+            ${lib.optionalString (!pinned) ''
+              echo "nixpkgs' python3 ${host.version} is not cpython-pin.nix's release: update the pin and regenerate native-sources/cpython" >&2
+              exit 1
+            ''}
+            cp -r ${release} guest
+            chmod -R u+w guest
+            cat ${guestPatches} > cpython.patch
+            (cd guest && git apply -p1 ../cpython.patch && git apply -R -p1 ${redoxPatch})
+            mkdir host
+            tar xf ${host.src} -C host --strip-components=1
+            ${lib.concatMapStrings (patch: ''
+              (cd host && patch --no-backup-if-mismatch -p1 < ${patch})
+            '') host.patches}
+            diff -r host guest
+            for file in pyconfig.h config.c steps; do
+              diff -u ${dir + "/cpython"}/$file ${generated}/$file || {
+                echo "native-sources/cpython/$file is not what configure writes for Redox" >&2
+                exit 1
+              }
+            done
+            touch $out
+          '';
+
       # nix/tamal pins exactly the sources flake.lock pins (docs/nixtamal.md).
       nixtamal-pins = pkgs.runCommand "check-nixtamal-pins" { nativeBuildInputs = [ pkgs.jq ]; } ''
         jq -nr \

@@ -1,7 +1,7 @@
 # Evaluated by Snix inside Redox: base, bootstrap, ion, redoxfs, netutils,
-# userutils, relibc and libc++ for the native system. Their sources, locks and
-# vendor directories are prepared in the guest from pinned upstream sources
-# (native-kernel-rebuild's sources/), like the initfs tools.
+# userutils, relibc, libc++, ninja and CPython for the native system. Their
+# sources, locks and vendor directories are prepared in the guest from pinned
+# upstream sources (native-kernel-rebuild's sources/), like the initfs tools.
 let
   tools = import ./stage0-tools.nix;
   sources = import /usr/src/native-kernel-rebuild/sources/guest.nix;
@@ -676,9 +676,126 @@ let
       [[ $(<"$out/rebuild.out") == "ninja: no work to do." ]] || { cat "$out/rebuild.out" >&2; exit 1; }
     '') ];
   };
+
+  # CPython (native-sources' cpython: nixpkgs' python3 release with nixpkgs'
+  # patches and cpython-redox.patch) with the seed's clang against the
+  # guest-built relibc, linked statically. The seed has no sed, awk or Python
+  # for configure and its Makefile, so the tree carries what a host run of
+  # configure for x86_64-unknown-redox writes (the cpython-source-agreement
+  # check regenerates it): pyconfig.h, Modules/config.c with every module
+  # configure enables built in (MODULE_BUILDTYPE=static), and
+  # redox-build-steps, the Makefile's commands for Programs/_freeze_module
+  # and python. They run here in order with the host's compiler flags; the
+  # frozen modules come from the C freezer just linked, as a native build
+  # freezes importlib's bootstrap, rather than from a build Python running
+  # Programs/_freeze_module.py (the code objects are equal). The standard
+  # library is installed without its tests.
+  cpython = derivation {
+    name = "cpython-native";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    source = sources.cpython;
+    inherit relibc;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" (''
+      set -eu
+    '' + clang + ''
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      export LD_LIBRARY_PATH=${tools.rustc}/lib:${tools.llvm}/lib:/usr/lib/rustc:/lib
+      export PI_LLD_REAL=${tools.llvm}/bin/ld.lld
+      lib="$relibc/x86_64-unknown-redox/lib"
+      # configure's compiler: the host's clang (hostClangDefines) with
+      # -D__redox__ and relibc's headers.
+      cc=($clang ${hostClangDefines} -D__redox__ -nostdlibinc -isystem "$relibc/x86_64-unknown-redox/include")
+      cp -r "$source" "$TMPDIR/cpython"
+      chmod -R u+w "$TMPDIR/cpython"
+      cd "$TMPDIR/cpython"
+      while read -r step rest; do
+        eval "args=($rest)"
+        case $step in
+          cflags) cflags=("''${args[@]}") ;;
+          compile) "''${cc[@]}" "''${args[@]:2}" -c "''${args[1]}" -o "''${args[0]}" ;;
+          archive) ${tools.llvm}/bin/llvm-ar rcs "''${args[@]}" ;;
+          link)
+            ${tools.lldWrapper}/bin/lld-wrapper -static --eh-frame-hdr -o "''${args[0]}" "$lib/crt0.o" "$lib/crti.o" \
+              "''${args[@]:1}" -L "$lib" -l:libc.a -l:libpthread.a "$lib/crtn.o"
+            ;;
+          freeze) ./Programs/_freeze_module "''${args[@]}" ;;
+          *)
+            echo "unknown step in redox-build-steps: $step" >&2
+            exit 1
+            ;;
+        esac
+      done < redox-build-steps
+      # VERSION, as configure gave it to getpath.
+      steps=$(<redox-build-steps)
+      version=''${steps#*-DVERSION=\"}
+      version=''${version%%\"*}
+      stdlib="$out/lib/python$version"
+      # getpath finds the prefix from os.py and the exec prefix from
+      # lib-dynload (empty: every module is built in).
+      mkdir -p "$out/bin" "$stdlib/lib-dynload"
+      cp python "$out/bin/python$version"
+      ln -s "python$version" "$out/bin/python3"
+      for entry in Lib/*; do
+        if [[ $entry != Lib/test ]]; then
+          cp -r "$entry" "$stdlib/"
+        fi
+      done
+    '') ];
+  };
+
+  # The guest-built CPython runs here and again in
+  # run-native-system-rebuild-test.sh: `python3 -c` printing a computed
+  # value; then, with modules.py as -c's program, built-in C modules (math,
+  # _struct, select over a pipe) and subprocess running python3 as a child;
+  # then proof.py, a script over re, collections, json and hashlib.
+  cpythonProof = derivation {
+    name = "cpython-native-proof";
+    system = "x86_64-unknown-redox";
+    builder = "${tools.bash}/bin/bash";
+    inherit cpython;
+    bootstrapInputs = builtins.readFile ./seed.json;
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      export PATH=${tools.uutils}/bin:${tools.bash}/bin:/bin:/usr/bin
+      mkdir -p "$out"
+      ln -s "$cpython" "$out/cpython"
+      python="$cpython/bin/python3"
+      printf '%s\n' 'import math, _struct, os, select, subprocess, sys' \
+        'print("math", math.factorial(20), math.isqrt(10**12), round(math.pi, 6))' \
+        'print("struct", _struct.pack("<HI", 7, 65536).hex(), _struct.unpack(">h", b"\xff\xfe")[0])' \
+        'r, w = os.pipe()' 'os.write(w, b"x")' \
+        'print("select", select.select([r], [], [], 10)[0] == [r])' \
+        'child = subprocess.run([sys.executable, "-c", "import sys; print(sys.platform, 6 * 7)"],' \
+        '                       capture_output=True, text=True, timeout=60)' \
+        'print("subprocess", child.returncode, child.stdout.strip())' > "$out/modules.py"
+      printf '%s\n' 'import collections, hashlib, json, re, sys' \
+        'words = re.findall(r"[a-z]+", "the quick brown fox jumps over the lazy dog and the end")' \
+        'counts = collections.Counter(words)' \
+        'digest = hashlib.sha256(json.dumps(counts.most_common(3)).encode()).hexdigest()' \
+        'print("script", sys.argv[1], counts.most_common(1)[0], digest[:16])' > "$out/proof.py"
+      # Every failure prints what Python wrote.
+      run() {
+        local name=$1
+        shift
+        "$python" "$@" > "$out/$name.out" 2>&1 || { cat "$out/$name.out" >&2; exit 1; }
+      }
+      run compute -c 'print(sum(i * i for i in range(10)))'
+      run modules -c "$(<"$out/modules.py")"
+      run script "$out/proof.py" redox
+      expect() {
+        [[ $(<"$out/$1.out") == "$2" ]] || { printf 'unexpected %s.out:\n' "$1" >&2; cat "$out/$1.out" >&2; exit 1; }
+      }
+      expect compute 285
+      expect modules "$(printf '%s\n' 'math 2432902008176640000 1000000 3.141593' 'struct 070000000100 -2' \
+        'select True' 'subprocess 0 redox 42')"
+      expect script "script redox ('the', 3) f9845f79878081c8"
+    '' ];
+  };
 in
 {
-  inherit relibc relibcProof libcxx libcxxProof ninja ninjaProof;
+  inherit relibc relibcProof libcxx libcxxProof ninja ninjaProof cpython cpythonProof;
   # Every driver and daemon, laid out as nix/pkgs/system/base.nix installs
   # them. The target flags are base.nix's (rust-flags.nix systemRustFlags and
   # its panic=abort release profile); the sysroot's cc links, adding the CRT

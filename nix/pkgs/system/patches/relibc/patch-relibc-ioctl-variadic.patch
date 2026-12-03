@@ -1,0 +1,88 @@
+--- a/src/header/sys_ioctl/mod.rs
++++ b/src/header/sys_ioctl/mod.rs
+@@ -25,12 +25,16 @@ pub struct sgttyb {
+ ///
+ /// Manipulates the underlying device parameters of special files.
+ ///
++/// Variadic, as glibc and musl declare it (and POSIX its obsolescent STREAMS
++/// `ioctl()`): callers pass an integer or a pointer as the third argument.
++/// It is read as a pointer, which holds either on the supported ABIs.
++///
+ /// Upon success, usually returns `0`. A few operations use the return value
+ /// as an output parameter and returns a nonnegative value on success. Upon
+ /// failure, `-1` is returned and errno set to indicate the error.
+ #[unsafe(no_mangle)]
+-pub unsafe extern "C" fn ioctl(fd: c_int, request: c_ulong, out: *mut c_void) -> c_int {
+-    // TODO: Somehow support varargs to syscall??
++pub unsafe extern "C" fn ioctl(fd: c_int, request: c_ulong, mut __valist: ...) -> c_int {
++    let out = unsafe { __valist.next_arg::<*mut c_void>() };
+     #[cfg(target_os = "linux")]
+     unsafe {
+         crate::platform::Sys::ioctl(fd, request, out).or_minus_one_errno()
+--- a/src/header/termios/mod.rs
++++ b/src/header/termios/mod.rs
+@@ -303,7 +303,7 @@ pub unsafe extern "C" fn tcflush(fildes: c_int, queue_selector: c_int) -> c_int
+ /// indicate the error.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tcdrain(fildes: c_int) -> c_int {
+-    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TCSBRK, core::ptr::dangling_mut()) }
++    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TCSBRK, core::ptr::dangling_mut::<c_void>()) }
+ }
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/functions/tcsendbreak.html>.
+@@ -319,7 +319,7 @@ pub unsafe extern "C" fn tcdrain(fildes: c_int) -> c_int {
+ /// and assumed to be `0`. Matches behaviour of musl.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tcsendbreak(fildes: c_int, _duration: c_int) -> c_int {
+-    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TCSBRK, core::ptr::null_mut()) }
++    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TCSBRK, core::ptr::null_mut::<c_void>()) }
+ }
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/functions/tcgetwinsize.html>.
+@@ -331,7 +331,7 @@ pub unsafe extern "C" fn tcsendbreak(fildes: c_int, _duration: c_int) -> c_int {
+ /// indicate the error.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tcgetwinsize(fildes: c_int, winsize_p: *mut winsize) -> c_int {
+-    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCGWINSZ, winsize_p.cast()) }
++    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCGWINSZ, winsize_p.cast::<c_void>()) }
+ }
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/functions/tcsetwinsize.html>.
+@@ -348,7 +348,7 @@ pub unsafe extern "C" fn tcgetwinsize(fildes: c_int, winsize_p: *mut winsize) ->
+ /// `tcsgetwinsize()` on `fildes`.
+ #[unsafe(no_mangle)]
+ pub unsafe extern "C" fn tcsetwinsize(fildes: c_int, winsize_p: *const winsize) -> c_int {
+-    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCSWINSZ, winsize_p.cast_mut().cast()) }
++    unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCSWINSZ, winsize_p.cast_mut().cast::<c_void>()) }
+ }
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/functions/tcflow.html>.
+@@ -362,7 +362,7 @@ pub unsafe extern "C" fn tcsetwinsize(fildes: c_int, winsize_p: *const winsize)
+ pub unsafe extern "C" fn tcflow(fildes: c_int, action: c_int) -> c_int {
+     match action {
+         TCIOFF | TCION | TCOOFF | TCOON => unsafe {
+-            sys_ioctl::ioctl(fildes, sys_ioctl::TCXONC, action as *mut _)
++            sys_ioctl::ioctl(fildes, sys_ioctl::TCXONC, action as *mut c_void)
+         },
+         _ => {
+             platform::ERRNO.set(errno::EINVAL);
+--- a/src/header/unistd/mod.rs
++++ b/src/header/unistd/mod.rs
+@@ -1330,7 +1330,7 @@ pub extern "C" fn sync() {
+ #[unsafe(no_mangle)]
+ pub extern "C" fn tcgetpgrp(fildes: c_int) -> pid_t {
+     let mut pgrp = 0;
+-    if unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCGPGRP, (&raw mut pgrp).cast()) } < 0 {
++    if unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCGPGRP, (&raw mut pgrp).cast::<c_void>()) } < 0 {
+         return -1;
+     }
+     pgrp
+@@ -1350,7 +1350,7 @@ pub extern "C" fn tcgetpgrp(fildes: c_int) -> pid_t {
+ /// indicate the error.
+ #[unsafe(no_mangle)]
+ pub extern "C" fn tcsetpgrp(fildes: c_int, pgid_id: pid_t) -> c_int {
+-    if unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCSPGRP, &raw const pgid_id as _) } < 0 {
++    if unsafe { sys_ioctl::ioctl(fildes, sys_ioctl::TIOCSPGRP, &raw const pgid_id as *mut c_void) } < 0 {
+         return -1;
+     }
+     pgid_id

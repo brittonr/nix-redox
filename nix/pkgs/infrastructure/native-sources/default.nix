@@ -1,9 +1,9 @@
 # Guest-side preparation of the kernel, bootloader, initfs tools, base,
-# bootstrap, relibc, libc++, ninja, ion, redoxfs, netutils, userutils and Snix
-# source bundles from pinned upstream sources. Evaluated by Snix inside Redox; the
-# host supplies only `pins` (from flake.lock and the pin files beside this
-# one), the patches and lock files in this directory and, for Snix,
-# snix-redox's own source.
+# bootstrap, relibc, libc++, ninja, CPython, ion, redoxfs, netutils, userutils
+# and Snix source bundles from pinned upstream sources. Evaluated by Snix
+# inside Redox; the host supplies only `pins` (from flake.lock and the pin
+# files beside this one), the patches, lock files and generated files in this
+# directory and, for Snix, snix-redox's own source.
 { system, tools, pins, mirror ? null }:
 let
   # With a mirror, https://HOST/PATH is fetched from MIRROR/HOST/PATH: a plain
@@ -109,6 +109,17 @@ let
     outputHashMode = "recursive";
     outputHashAlgo = "sha256";
     outputHash = pins.ninja.narHash;
+  };
+  # nixpkgs' python3 release tarball (cpython-pin.nix), fetched while building.
+  cpythonRelease = derivation {
+    name = "cpython-src";
+    system = "builtin";
+    builder = "builtin:fetchurl";
+    url = upstream pins.cpython.url;
+    unpack = true;
+    outputHashMode = "recursive";
+    outputHashAlgo = "sha256";
+    outputHash = pins.cpython.narHash;
   };
   ionUpstream = fetch pins.ion;
   # The repository's lock for ion (nix/pkgs/userspace/ion-Cargo.lock), which
@@ -328,6 +339,17 @@ in
   # native-sources/ninja-redox.patch, concatenated by
   # native-kernel-rebuild-bundle.nix.
   ninja = prepare "ninja-source" ninjaRelease { } ./ninja.patch;
+
+  # CPython: the release nixpkgs builds, with what its configure writes for
+  # Redox (cpython/: pyconfig.h, the builtin-module table Modules/config.c
+  # and the Makefile's build as `steps`), then nixpkgs' patches and
+  # cpython-redox.patch, concatenated by native-kernel-rebuild-bundle.nix.
+  # The cpython-source-agreement check regenerates cpython/ on the host.
+  cpython = prepare "cpython-source" cpythonRelease {
+    "pyconfig.h" = ./cpython/pyconfig.h;
+    "Modules/config.c" = ./cpython/config.c;
+    "redox-build-steps" = ./cpython/steps;
+  } ./cpython.patch;
 
   # Userspace for the native initfs. Their git dependencies (liner, calc, nix,
   # small; redox-buffer-pool, redox-rings; libextra, the kernel's syscall

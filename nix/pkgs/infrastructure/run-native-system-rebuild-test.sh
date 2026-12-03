@@ -342,7 +342,7 @@ RUST
   # One bounded step per source so a stall names the fetch or patch it is in.
   # userutils is the pinned checkout itself, fetched while evaluating its vendor.
   for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
-    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ninja ionVendor ion \
+    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ninja cpython ionVendor ion \
     redoxfsVendor redoxfs netutilsVendor netutils userutilsVendor; do
     require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
   done
@@ -353,15 +353,17 @@ RUST
       --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
   done
   require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
-  # relibc and libc++ from the guest's sources, programs linked against them
-  # and ninja built against both, which the system graph links into the
-  # toplevel; named and bounded here.
+  # relibc and libc++ from the guest's sources, programs linked against them,
+  # ninja built against both and CPython against relibc, which the system
+  # graph links into the toplevel; named and bounded here.
   require guest-relibc-proof bounded 10800 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).relibcProof"
   require guest-libcxx-proof bounded 10800 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).libcxxProof"
   require guest-ninja-proof bounded 7200 "$SNIX" build \
     --expr "(import /usr/src/nix-redox/userspace.nix).ninjaProof"
+  require guest-cpython-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).cpythonProof"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild
@@ -521,6 +523,25 @@ RUST
   check ninja-rebuild-no-work contains "$work/ninja-rebuild.out" 'ninja: no work to do.'
   artifact ninja-build "$work/ninja-build.out"
   artifact ninja-rebuild "$work/ninja-rebuild.out"
+
+  # The guest-built CPython: `python3 -c` printing a computed value, the
+  # proof's modules.py as -c's program (math, _struct, select over a pipe and
+  # subprocess running python3 as a child) and its proof.py script, each with
+  # the output the proof's own run checked.
+  local cpython_proof="$expected/native-cpython-proof" python
+  python="$cpython_proof/cpython/bin/python3"
+  require native-cpython-proof test -x "$python"
+  check cpython-compute-runs bounded 120 run_to "$work/cpython-compute.out" \
+    "$python" -c 'print(sum(i * i for i in range(10)))'
+  check cpython-compute-output test "$(<"$work/cpython-compute.out")" = 285
+  check cpython-modules-runs bounded 300 run_to "$work/cpython-modules.out" \
+    "$python" -c "$(<"$cpython_proof/modules.py")"
+  check cpython-modules-output test "$(<"$work/cpython-modules.out")" = "$(<"$cpython_proof/modules.out")"
+  check cpython-subprocess contains "$work/cpython-modules.out" 'subprocess 0 redox 42'
+  check cpython-script-runs bounded 120 run_to "$work/cpython-script.out" "$python" "$cpython_proof/proof.py" redox
+  check cpython-script-output test "$(<"$work/cpython-script.out")" = "script redox ('the', 3) f9845f79878081c8"
+  artifact cpython-modules "$work/cpython-modules.out"
+  artifact cpython-script "$work/cpython-script.out"
 
   # Compare actual init consumer files against the generated root-files tree,
   # including content and removal. An /etc shadow copy alone is insufficient:
