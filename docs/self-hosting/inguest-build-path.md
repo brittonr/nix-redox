@@ -155,9 +155,10 @@ module (relibc's `<sys/types.h>` does not) and names relibc's
 The opt-in `llvm.nix` recipe stages the pinned Redox LLVM fork, uses guest-built
 Ninja and CPython, and retains `llvm-config`, headers and static libraries for
 Rust bootstrap. Its preflight exercises CMake file operations and subprocess
-execution. The seed's CMake 3.31.0 replaces libuv process and filesystem calls
-with stubs, including `uv_spawn` and `uv_fs_stat`; it cannot configure LLVM yet.
-The recipe is not part of the default native rebuild.
+execution. The seed's CMake 3.31.0 now uses libuv's POSIX poll backend rather
+than process and filesystem stubs. A focused Redox VM probe verified file
+write, copy, hard and symbolic links, and captured a child process's exit
+status, stdout and stderr. LLVM itself is not part of the default native rebuild.
 
 The opt-in `/usr/src/nix-redox/create-install-media.nix` recipe accepts a
 prepared root tree, partition sizes, and the selected bootloader, kernel and
