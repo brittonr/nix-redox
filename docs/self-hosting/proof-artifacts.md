@@ -213,6 +213,16 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+QEMU/KVM run `20261202T203953-native-rebuild-test` (commit `d8faaca47d`)
+passed **195/195** with zero failures or skips in 25782.378 seconds across
+seed, native and rollback boots. The guest-built libc++ passed the static and
+dynamic throw/catch tests; guest-built Ninja completed the three-step build
+and reported no work on rerun. The VMM ran in `redoxvm.slice` with a requested
+`MemoryLow=3G`; low resident-memory samples still occurred, so the pass does
+not establish that the slice prevented reclaim. This run did not include
+CPython. Capture:
+`/var/tmp/redox-self-hosting-captures/native-ninja-d8faaca/`.
+
 QEMU/KVM run `20261201T203416-native-rebuild-test` (commit `a44915b80b`)
 passed **177/177** in 20543.088 seconds with all nine identity checks. Besides
 rebuilding the system, the guest prepared relibc from its pin and built it with
