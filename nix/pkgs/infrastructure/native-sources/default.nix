@@ -78,6 +78,12 @@ let
   # which replaces upstream's.
   bootstrapLock = ./bootstrap-Cargo.lock;
   relibcUpstream = fetch pins.relibc;
+  # The host's fetchgit hash is for a sparse checkout; fetchGit here pins the
+  # same commit, then copies only the directories needed for LLVM/Clang/LLD.
+  llvmNativeUpstream = builtins.fetchGit {
+    url = upstream pins.llvm-native.url;
+    inherit (pins.llvm-native) rev;
+  };
   # Fetched while building, like rust-src: an LLVM release tarball and the
   # LLVM libc headers libc++ includes, each checked against llvm-pin.nix.
   llvmRelease = name: derivation {
@@ -199,6 +205,24 @@ let
         snix/build/protos/rpc_build.proto
     '' ];
   };
+  # Apply the local Redox linker-flavor selection after selecting the pinned
+  # fork's LLVM, Clang, LLD, CMake modules and third-party support.
+  llvmNative = derivation {
+    name = "llvm-native-source";
+    inherit system;
+    builder = "${tools.bash}/bin/bash";
+    PATH = "${tools.uutils}/bin:${tools.git}/bin";
+    args = [ "--noprofile" "--norc" "-c" ''
+      set -eu
+      mkdir -p "$out"
+      for dir in llvm clang lld cmake third-party; do
+        cp -r ${llvmNativeUpstream}/$dir "$out/$dir"
+      done
+      chmod -R u+w "$out"
+      cd "$out"
+      git apply -p1 ${./llvm-native.patch}
+    '' ];
+  };
 in
 {
   inherit rustSource;
@@ -305,6 +329,8 @@ in
     stagedLocks = [ rustLock ];
   };
 
+  inherit llvmNative;
+
   # libc++, libc++abi and libunwind (nix/pkgs/userspace/libcxx-redox.nix): the
   # directories of the release trees the guest recipe builds and installs
   # from, the LLVM libc headers libc++'s from_chars includes, then
@@ -363,6 +389,10 @@ in
   redoxfsVendor = vendor {
     name = "redoxfs-vendor";
     lockFiles = [ "${redoxfsUpstream}/Cargo.lock" ];
+  };
+  espWriterVendor = vendor {
+    name = "esp-writer-vendor";
+    lockFiles = [ ./esp-writer-Cargo.lock ];
   };
 
   # nc gains -e/--exec (nix/pkgs/default.nix applies the same patch).

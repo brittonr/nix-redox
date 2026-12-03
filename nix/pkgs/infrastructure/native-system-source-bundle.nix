@@ -26,6 +26,13 @@ pkgs.runCommand "native-system-source-bundle" { } ''
   cp ${./native-system-build.nix} $out/build.nix
   cp ${./native-initfs-tools-build.nix} $out/tools.nix
   cp ${./native-userspace-build.nix} $out/userspace.nix
+  cp ${../../redox-system/lib/make-native-install-media.nix} $out/install-media.nix
+  cp ${../../redox-system/lib/native-install-media.rs} $out/native-install-media.rs
+  cp ${../../redox-system/lib/make-native-redoxfs-image.nix} $out/install-root.nix
+  cp ${../../redox-system/lib/make-native-esp-image.nix} $out/install-esp.nix
+  cp -r ${../../redox-system/lib/esp-writer} $out/esp-writer
+  cp ${../../redox-system/lib/create-native-install-media.nix} $out/create-install-media.nix
+  cp ${./native-llvm-build.nix} $out/llvm.nix
   cp ${seed} $out/seed.json
   printf '%s\n' ${pkgs.lib.escapeShellArg ("{\n" + pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: value: "  ${name} = builtins.storePath \"${value}\";\n") stage0Tools) + "}")} > $out/stage0-tools.nix
   cp -r ${nixpkgsLib}/. $out/lib/

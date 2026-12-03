@@ -152,6 +152,23 @@ adds the Redox host to configure, includes `<sys/select.h>` in the select
 module (relibc's `<sys/types.h>` does not) and names relibc's
 `RLIMIT_NLIMITS` as `RLIM_NLIMITS`.
 
+The opt-in `llvm.nix` recipe stages the pinned Redox LLVM fork, uses guest-built
+Ninja and CPython, and retains `llvm-config`, headers and static libraries for
+Rust bootstrap. Its preflight exercises CMake file operations and subprocess
+execution. The seed's CMake 3.31.0 replaces libuv process and filesystem calls
+with stubs, including `uv_spawn` and `uv_fs_stat`; it cannot configure LLVM yet.
+The recipe is not part of the default native rebuild.
+
+The opt-in `/usr/src/nix-redox/create-install-media.nix` recipe accepts a
+prepared root tree, partition sizes, and the selected bootloader, kernel and
+initfs. It formats and populates a FAT32 ESP, archives the root tree with
+`redoxfs-ar`, and assembles a new GPT image without opening the booted disk.
+The caller supplies the complete system closure, generation manifest and
+matching `/usr/lib/boot` copies in the root tree. Linux fixture checks verified
+the FAT32 layout, boot-file contents, and both GPT partition payloads. A Redox
+guest build from a real generation and a separate OVMF boot without `-kernel`
+are still required to verify the image end to end.
+
 ## Scope
 
 Built in the guest:

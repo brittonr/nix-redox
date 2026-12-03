@@ -17,6 +17,7 @@
 #       concatenated), netutils.patch,
 #       relibc.patch (the host's relibc patch series, concatenated),
 #       llvm-runtimes.patch (libc++, libc++abi and libunwind),
+#       llvm-native.patch (Redox fork's ELF/COFF LLD selection),
 #       ninja.patch (nixpkgs' ninja patches, then ninja-redox.patch),
 #       cpython.patch (nixpkgs' python3 patches, then cpython-redox.patch),
 #       cpython/ (pyconfig.h, config.c and steps, from CPython's configure)
@@ -60,6 +61,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./native-sources/initfs-tools-workspace.toml} $out/sources/initfs-tools-workspace.toml
   cp ${./initfs-tools-Cargo.lock} $out/sources/initfs-tools-Cargo.lock
   cp ${./native-sources/rust-src-Cargo.lock} $out/sources/rust-src-Cargo.lock
+  cp ${../../redox-system/lib/esp-writer/Cargo.lock} $out/sources/esp-writer-Cargo.lock
   cp ${./native-sources/base.patch} $out/sources/base.patch
   cp ${./native-sources/acpi.patch} $out/sources/acpi.patch
   cp ${./native-sources/bootstrap.patch} $out/sources/bootstrap.patch
@@ -70,6 +72,7 @@ pkgs.runCommand "native-kernel-rebuild-bundle" { } ''
   cp ${./native-sources/netutils.patch} $out/sources/netutils.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") relibcPatches} > $out/sources/relibc.patch
   cp ${./native-sources/llvm-runtimes.patch} $out/sources/llvm-runtimes.patch
+  cp ${./native-sources/llvm-native.patch} $out/sources/llvm-native.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") ninjaPatches} > $out/sources/ninja.patch
   cat ${lib.concatMapStringsSep " " (patch: "${patch}") cpythonPatches} > $out/sources/cpython.patch
   mkdir $out/sources/cpython

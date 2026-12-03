@@ -830,6 +830,7 @@ in
   '');
   ion = cargoBuild "ion-native" sources.ion sources.ionVendor (binary "ion");
   redoxfs = cargoBuild "redoxfs-native" sources.redoxfs sources.redoxfsVendor (binary "redoxfs");
+  redoxfsArchive = cargoBuild "redoxfs-archive-native" sources.redoxfs sources.redoxfsVendor (binary "redoxfs-ar");
   # The binaries nix/pkgs/default.nix installs (dhcpd now comes from base).
   netutils = cargoBuild "netutils-native" sources.netutils sources.netutilsVendor ''
     cargo build --offline --frozen --target x86_64-unknown-redox --release

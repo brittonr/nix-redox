@@ -20,6 +20,7 @@ let
     ++ (if has "bootstrap-Cargo.lock" then [ set.bootstrapVendor ] else [ ])
     ++ (if has "relibc.patch" then [ set.relibcVendor ] else [ ])
     ++ (if has "netutils.patch" then [ set.netutilsVendor set.userutilsVendor ] else [ ])
+    ++ (if has "esp-writer-Cargo.lock" then [ set.espWriterVendor ] else [ ])
     ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
   gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);
   # The LLVM release tarballs and libc headers (llvm-pin.nix) for libc++.
