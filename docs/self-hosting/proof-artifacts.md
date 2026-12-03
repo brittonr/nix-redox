@@ -213,6 +213,15 @@ held address space down instead; the same hunks are in the guest's
 `native-sources/kernel.patch`. `exec-multipage-stack` in
 `test-scripts/01-shell.ion` execs `cat` with 1000 arguments.
 
+QEMU/KVM run `20261203T045829-native-rebuild-test` (commit `b711dda83e`)
+passed **205/205** with zero failures or skips in 18820.028 seconds. The guest
+built CPython 3.13.12 against guest-built relibc; the computation, module import,
+pipe `select`, subprocess and script checks passed. Redox installed both EFI
+executables, and all nine executing bootloader, kernel and initfs identities
+matched across seed, native and rollback boots. This run did not include the
+opt-in LLVM or install-media recipes. Capture:
+`/var/tmp/redox-cpython-integration.GQY9OY/`.
+
 QEMU/KVM run `20261202T203953-native-rebuild-test` (commit `d8faaca47d`)
 passed **195/195** with zero failures or skips in 25782.378 seconds across
 seed, native and rollback boots. The guest-built libc++ passed the static and
