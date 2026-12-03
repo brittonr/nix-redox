@@ -14,7 +14,7 @@ let
   userspace = import ./userspace.nix;
   sources = import /usr/src/native-kernel-rebuild/sources/guest.nix;
   makeEsp = import ./install-esp.nix { inherit tools; vendor = sources.espWriterVendor; };
-  makeRoot = import ./install-root.nix { inherit tools; inherit (userspace) redoxfsArchive; };
+  makeRoot = import ./install-root.nix { inherit tools; inherit (userspace) redoxfsArchive cpython; };
   assemble = import ./install-media.nix { inherit tools; };
 in
 assemble {
