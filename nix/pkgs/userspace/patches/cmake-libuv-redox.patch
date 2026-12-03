@@ -1,0 +1,259 @@
+diff --git a/Utilities/cmlibuv/CMakeLists.txt b/Utilities/cmlibuv/CMakeLists.txt
+--- a/Utilities/cmlibuv/CMakeLists.txt
++++ b/Utilities/cmlibuv/CMakeLists.txt
+@@ -198,6 +198,21 @@
+ endif()
+ 
+-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
++# The top-level CMake build uses Linux's POSIX platform defaults when cross
++# compiling for Redox.  libuv must not inherit the Linux epoll/inotify backend:
++# Redox has its own poll(2), fork/exec and filesystem implementations in relibc.
++if(CMLIBUV_TARGET_REDOX)
++  list(APPEND uv_headers include/uv/posix.h)
++  list(APPEND uv_sources
++    src/unix/bsd-ifaddrs.c
++    src/unix/no-fsevents.c
++    src/unix/no-proctitle.c
++    src/unix/posix-hrtime.c
++    src/unix/posix-poll.c
++    src/unix/redox.c
++    )
++endif()
++
++if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMLIBUV_TARGET_REDOX)
+   list(APPEND uv_libraries dl rt)
+   list(APPEND uv_headers
+     include/uv/linux.h
+diff --git a/Utilities/cmlibuv/include/uv/unix.h b/Utilities/cmlibuv/include/uv/unix.h
+--- a/Utilities/cmlibuv/include/uv/unix.h
++++ b/Utilities/cmlibuv/include/uv/unix.h
+@@ -50,6 +50,8 @@
+ # if defined(__APPLE__)
+ #  include <TargetConditionals.h>
+ # endif
++#elif defined(__redox__)
++# include "posix.h"
+ #elif defined(__linux__)
+ # include "linux.h"
+ #elif defined (__MVS__)
+diff --git a/Utilities/cmlibuv/src/unix/fs.c b/Utilities/cmlibuv/src/unix/fs.c
+--- a/Utilities/cmlibuv/src/unix/fs.c
++++ b/Utilities/cmlibuv/src/unix/fs.c
+@@ -88,7 +88,8 @@
+       defined(__MVS__)    || \
+       defined(__NetBSD__) || \
+       defined(__HAIKU__)  || \
+-      defined(__QNX__)
++      defined(__QNX__)    || \
++      defined(__redox__)
+ # include <sys/statvfs.h>
+ #else
+ # include <sys/statfs.h>
+@@ -666,7 +667,8 @@
+     defined(__MVS__)    || \
+     defined(__NetBSD__) || \
+     defined(__HAIKU__)  || \
+-    defined(__QNX__)
++    defined(__QNX__)    || \
++    defined(__redox__)
+   struct statvfs buf;
+ 
+   if (0 != statvfs(req->path, &buf))
+@@ -688,7 +690,8 @@
+     defined(__OpenBSD__)  || \
+     defined(__NetBSD__)   || \
+     defined(__HAIKU__)    || \
+-    defined(__QNX__)
++    defined(__QNX__)      || \
++    defined(__redox__)
+   stat_fs->f_type = 0;  /* f_type is not supported. */
+ #else
+   stat_fs->f_type = buf.f_type;
+diff --git a/Utilities/cmlibuv/src/unix/process.c b/Utilities/cmlibuv/src/unix/process.c
+--- a/Utilities/cmlibuv/src/unix/process.c
++++ b/Utilities/cmlibuv/src/unix/process.c
+@@ -27,6 +27,9 @@
+ #include <assert.h>
+ #include <errno.h>
++#ifdef __redox__
++# include <grp.h>
++#endif
+ #include <signal.h>
+ #include <string.h>
+ 
+ #include <sys/types.h>
+@@ -432,8 +435,10 @@
+ #endif
+ #endif
+ 
++#ifndef __redox__
+   if (options->env != NULL)
+     environ = options->env;
++#endif
+ 
+   /* Reset signal mask just before exec. */
+   sigemptyset(&signewset);
+@@ -440,9 +445,13 @@
+   if (sigprocmask(SIG_SETMASK, &signewset, NULL) != 0)
+     abort();
+ 
+-#ifdef __MVS__
++#if defined(__redox__)
++  /* relibc's execvp reads its own environment, not this C global pointer. */
++  execvpe(options->file, options->args,
++          options->env != NULL ? options->env : environ);
++#elif defined(__MVS__)
+   execvpe(options->file, options->args, environ);
+ #else
+   execvp(options->file, options->args);
+ #endif
+ 
+diff --git a/Utilities/cmlibuv/src/unix/bsd-ifaddrs.c b/Utilities/cmlibuv/src/unix/bsd-ifaddrs.c
+--- a/Utilities/cmlibuv/src/unix/bsd-ifaddrs.c
++++ b/Utilities/cmlibuv/src/unix/bsd-ifaddrs.c
+@@ -27,7 +27,8 @@
+ 
+ #include <ifaddrs.h>
+ #include <net/if.h>
+-#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__)
++#if !defined(__CYGWIN__) && !defined(__MSYS__) && \
++    !defined(__GNU__) && !defined(__redox__)
+ #include <net/if_dl.h>
+ #endif
+ 
+@@ -40,8 +41,9 @@
+     return 1;
+   if (ent->ifa_addr == NULL)
+     return 1;
+-#if !defined(__CYGWIN__) && !defined(__MSYS__) && !defined(__GNU__)
++#if !defined(__CYGWIN__) && !defined(__MSYS__) && \
++    !defined(__GNU__) && !defined(__redox__)
+   /*
+    * If `exclude_type` is `UV__EXCLUDE_IFPHYS`, return whether `sa_family`
+    * equals `AF_LINK`. Otherwise, the result depends on the operating
+    * system with `AF_LINK` or `PF_INET`.
+@@ -69,7 +71,8 @@
+   struct ifaddrs* addrs;
+   struct ifaddrs* ent;
+   uv_interface_address_t* address;
+-#if !(defined(__CYGWIN__) || defined(__MSYS__)) && !defined(__GNU__)
++#if !(defined(__CYGWIN__) || defined(__MSYS__)) && \
++    !defined(__GNU__) && !defined(__redox__)
+   int i;
+ #endif
+ 
+@@ -126,7 +129,8 @@
+     address++;
+   }
+ 
+-#if !(defined(__CYGWIN__) || defined(__MSYS__)) && !defined(__GNU__)
++#if !(defined(__CYGWIN__) || defined(__MSYS__)) && \
++    !defined(__GNU__) && !defined(__redox__)
+   /* Fill in physical addresses for each interface */
+   for (ent = addrs; ent != NULL; ent = ent->ifa_next) {
+     if (uv__ifaddr_exclude(ent, UV__EXCLUDE_IFPHYS))
+diff --git a/Utilities/cmlibuv/src/unix/redox.c b/Utilities/cmlibuv/src/unix/redox.c
+new file mode 100644
+--- /dev/null
++++ b/Utilities/cmlibuv/src/unix/redox.c
+@@ -0,0 +1,100 @@
++/* Copyright libuv project contributors. All rights reserved.
++ * SPDX-License-Identifier: MIT
++ */
++
++#include "uv.h"
++#include "internal.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <stdio.h>
++#include <time.h>
++#include <unistd.h>
++
++/* proc: exposes the executable name as a readable file, not a symlink. */
++int uv_exepath(char* buffer, size_t* size) {
++  char path[64];
++  char extra;
++  size_t capacity;
++  size_t used;
++  ssize_t n;
++  int fd;
++
++  if (buffer == NULL || size == NULL || *size == 0)
++    return UV_EINVAL;
++
++  capacity = *size;
++  snprintf(path, sizeof(path), "/scheme/proc/%ld/exe", (long) getpid());
++  fd = open(path, O_RDONLY | O_CLOEXEC);
++  if (fd < 0)
++    return UV__ERR(errno);
++
++  used = 0;
++  for (;;) {
++    if (used == capacity - 1) {
++      n = read(fd, &extra, 1);
++      if (n > 0) {
++        uv__close(fd);
++        *size = capacity + 1;
++        return UV_ENOBUFS;
++      }
++    } else {
++      n = read(fd, buffer + used, capacity - 1 - used);
++      if (n > 0)
++        used += (size_t) n;
++    }
++    if (n == 0)
++      break;
++    if (n < 0 && errno != EINTR) {
++      int err = UV__ERR(errno);
++      uv__close(fd);
++      return err;
++    }
++  }
++
++  uv__close(fd);
++  while (used > 0 && (buffer[used - 1] == '\n' || buffer[used - 1] == '\0'))
++    used--;
++  buffer[used] = '\0';
++  *size = used;
++  return used == 0 ? UV_ENOENT : 0;
++}
++
++int uv_uptime(double* uptime) {
++  struct timespec ts;
++
++  if (uptime == NULL)
++    return UV_EINVAL;
++  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
++    return UV__ERR(errno);
++  *uptime = (double) ts.tv_sec + (double) ts.tv_nsec / 1000000000.0;
++  return 0;
++}
++
++/* relibc's getrusage leaves output unset; CPU statistics aren't exposed. */
++int uv_resident_set_memory(size_t* rss) {
++  (void) rss;
++  return UV_ENOSYS;
++}
++
++int uv_cpu_info(uv_cpu_info_t** cpu_infos, int* count) {
++  *cpu_infos = NULL;
++  *count = 0;
++  return UV_ENOSYS;
++}
++
++void uv_loadavg(double avg[3]) {
++  avg[0] = avg[1] = avg[2] = 0.0;
++}
++
++uint64_t uv_get_free_memory(void) {
++  return 0;
++}
++
++uint64_t uv_get_total_memory(void) {
++  return 0;
++}
++
++uint64_t uv_get_constrained_memory(void) {
++  return 0;
++}

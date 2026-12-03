@@ -69,107 +69,6 @@ let
   depCFlags = lib.concatMapStringsSep " " (d: "-I${d}/include") deps;
   depLdFlags = lib.concatMapStringsSep " " (d: "-L${d}/lib") deps;
 
-  # Stub headers for missing POSIX APIs in relibc.
-  # libuv needs sys/statfs.h; we provide a no-op stub.
-  # Stub headers for Linux-specific APIs that relibc doesn't implement.
-  # libuv (bundled in cmake) expects these when CMAKE_SYSTEM_NAME=Linux.
-  sysCompat = pkgs.runCommand "redox-sys-compat" { } ''
-    mkdir -p $out/include/sys $out/include/linux
-
-    # statfs: filesystem stats (libuv fs.c)
-    cat > $out/include/sys/statfs.h << 'EOF'
-    #ifndef _SYS_STATFS_H
-    #define _SYS_STATFS_H
-    #include <sys/types.h>
-    struct statfs { unsigned long f_type, f_bsize; unsigned long long f_blocks, f_bfree, f_bavail, f_files, f_ffree; unsigned long f_namelen, f_frsize, f_spare[5]; };
-    static inline int statfs(const char *p, struct statfs *b) { (void)p; (void)b; return -1; }
-    static inline int fstatfs(int fd, struct statfs *b) { (void)fd; (void)b; return -1; }
-    #endif
-    EOF
-
-    # syscall: direct syscall interface (libuv linux-syscalls.c)
-    cat > $out/include/sys/syscall.h << 'EOF'
-    #ifndef _SYS_SYSCALL_H
-    #define _SYS_SYSCALL_H
-    #define SYS_dup3 292
-    #define SYS_pipe2 293
-    #define SYS_getrandom 318
-    #define SYS_statx 332
-    #define SYS_io_uring_setup 425
-    #define SYS_io_uring_enter 426
-    #define SYS_io_uring_register 427
-    static inline long syscall(long n, ...) { (void)n; return -1; }
-    #endif
-    EOF
-
-    # prctl: process control (libuv linux-core.c)
-    cat > $out/include/sys/prctl.h << 'EOF'
-    #ifndef _SYS_PRCTL_H
-    #define _SYS_PRCTL_H
-    #define PR_SET_NAME 15
-    static inline int prctl(int o, ...) { (void)o; return -1; }
-    #endif
-    EOF
-
-    # inotify: file watch (libuv linux-inotify.c)
-    cat > $out/include/sys/inotify.h << 'EOF'
-    #ifndef _SYS_INOTIFY_H
-    #define _SYS_INOTIFY_H
-    #define IN_ATTRIB 4
-    #define IN_CLOSE_WRITE 8
-    #define IN_CREATE 256
-    #define IN_DELETE 512
-    #define IN_DELETE_SELF 1024
-    #define IN_MODIFY 2
-    #define IN_MOVE_SELF 2048
-    #define IN_MOVED_FROM 64
-    #define IN_MOVED_TO 128
-    static inline int inotify_init1(int f) { (void)f; return -1; }
-    static inline int inotify_add_watch(int fd, const char *p, unsigned m) { (void)fd; (void)p; (void)m; return -1; }
-    static inline int inotify_rm_watch(int fd, int wd) { (void)fd; (void)wd; return -1; }
-    #endif
-    EOF
-
-    # epoll: I/O event notification (libuv linux-core.c)
-    cat > $out/include/sys/epoll.h << 'EOF'
-    #ifndef _SYS_EPOLL_H
-    #define _SYS_EPOLL_H
-    #include <stdint.h>
-    #define EPOLLIN 1
-    #define EPOLLOUT 4
-    #define EPOLLERR 8
-    #define EPOLLHUP 16
-    #define EPOLLRDHUP 8192
-    #define EPOLLONESHOT (1<<30)
-    #define EPOLLET (1<<31)
-    #define EPOLL_CTL_ADD 1
-    #define EPOLL_CTL_DEL 2
-    #define EPOLL_CTL_MOD 3
-    typedef union epoll_data { void *ptr; int fd; uint32_t u32; uint64_t u64; } epoll_data_t;
-    struct epoll_event { uint32_t events; epoll_data_t data; };
-    static inline int epoll_create1(int f) { (void)f; return -1; }
-    static inline int epoll_ctl(int efd, int op, int fd, struct epoll_event *ev) { (void)efd; (void)op; (void)fd; (void)ev; return -1; }
-    static inline int epoll_wait(int efd, struct epoll_event *ev, int max, int t) { (void)efd; (void)ev; (void)max; (void)t; return -1; }
-    #endif
-    EOF
-
-    # sendfile (libuv)
-    cat > $out/include/sys/sendfile.h << 'EOF'
-    #ifndef _SYS_SENDFILE_H
-    #define _SYS_SENDFILE_H
-    #include <sys/types.h>
-    static inline ssize_t sendfile(int out, int in, off_t *off, size_t cnt) { (void)out; (void)in; (void)off; (void)cnt; return -1; }
-    #endif
-    EOF
-
-    # linux/perf_event.h (libuv)
-    cat > $out/include/linux/perf_event.h << 'EOF'
-    #ifndef _LINUX_PERF_EVENT_H
-    #define _LINUX_PERF_EVENT_H
-    #endif
-    EOF
-  '';
-
   # Compat header for libc++ on relibc — provides locale_t stubs, wchar funcs, etc.
   # Same header used by LLVM cross-compilation (see llvm-redox.nix).
   wcharCompat = pkgs.writeText "wchar_compat.h" ''
@@ -258,9 +157,9 @@ let
     set(CMAKE_STRIP ${strip})
     set(CMAKE_LINKER ${ld})
 
-    set(CMAKE_C_FLAGS_INIT "${baseCFlags} ${depCFlags} -isystem ${sysCompat}/include -include ${wcharCompat}")
-    # C++ needs libc++ headers, wchar compat stubs, and -nostdlibinc to avoid host headers
-    set(CMAKE_CXX_FLAGS_INIT "${baseCFlags} ${depCFlags} -isystem ${sysCompat}/include -nostdlibinc -isystem ${redox-libcxx}/include/c++/v1 -isystem ${sysroot}/include -include ${wcharCompat} -std=c++17")
+    set(CMAKE_C_FLAGS_INIT "${baseCFlags} ${depCFlags} -include ${wcharCompat}")
+    # C++ needs libc++ headers and -nostdlibinc to avoid host headers.
+    set(CMAKE_CXX_FLAGS_INIT "${baseCFlags} ${depCFlags} -nostdlibinc -isystem ${redox-libcxx}/include/c++/v1 -isystem ${sysroot}/include -include ${wcharCompat} -std=c++17")
     # Link flags: order matters! -lc++ -lc++abi must come after cmake objects.
     # CMAKE_EXE_LINKER_FLAGS_INIT goes before object files, so put libs in
     # CMAKE_CXX_STANDARD_LIBRARIES instead (goes after objects).
@@ -317,6 +216,7 @@ pkgs.stdenv.mkDerivation {
   version = "3.31.0";
 
   inherit src;
+  patches = [ ./patches/cmake-libuv-redox.patch ];
   dontFixup = true;
 
   nativeBuildInputs = with pkgs; [
@@ -334,89 +234,11 @@ pkgs.stdenv.mkDerivation {
     mkdir -p build
     cd build
 
-    # Disable libuv entirely — cmake server mode isn't needed on Redox.
-    # libuv requires Linux-specific syscalls (epoll, inotify, prctl) that
-    # relibc doesn't implement.
-    # Replace the real cmlibuv source with a stub library.
-    # libuv uses epoll/inotify/prctl which relibc doesn't implement.
-    rm -rf ../Utilities/cmlibuv/src
-    # Write stub C file with all required uv_* symbols
-    cat > ../Utilities/cmlibuv/stub.c << 'UVCODE'
-    #include <stddef.h>
-    typedef struct uv_loop_s uv_loop_t;
-    typedef struct uv_fs_s uv_fs_t;
-    typedef struct uv_pipe_s uv_pipe_t;
-    typedef struct uv_stream_s uv_stream_t;
-    typedef struct uv_timeval64_s { long tv_sec; int tv_usec; } uv_timeval64_t;
-    typedef void (*uv_alloc_cb)(void*, size_t, void*);
-    typedef void (*uv_read_cb)(void*, long, const void*);
-    typedef void (*uv_fs_cb)(uv_fs_t*);
-    static char _default_loop[4096];
-    uv_loop_t* uv_default_loop(void) { return (uv_loop_t*)_default_loop; }
-    int uv_loop_close(uv_loop_t* l) { (void)l; return 0; }
-    int uv_run(uv_loop_t* l, int m) { (void)l; (void)m; return 0; }
-    void uv_disable_stdio_inheritance(void) {}
-    int uv_fs_open(uv_loop_t* l, uv_fs_t* r, const char* p, int f, int m, uv_fs_cb cb) { (void)l;(void)r;(void)p;(void)f;(void)m;(void)cb; return -1; }
-    void uv_fs_req_cleanup(uv_fs_t* r) { (void)r; }
-    int uv_fs_stat(uv_loop_t* l, uv_fs_t* r, const char* p, uv_fs_cb cb) { (void)l;(void)r;(void)p;(void)cb; return -1; }
-    int uv_gettimeofday(uv_timeval64_t* tv) { if(tv){tv->tv_sec=0;tv->tv_usec=0;} return 0; }
-    int uv_pipe_open(uv_pipe_t* h, int fd) { (void)h;(void)fd; return -1; }
-    int uv_read_start(uv_stream_t* s, uv_alloc_cb a, uv_read_cb r) { (void)s;(void)a;(void)r; return -1; }
-    int uv_read_stop(uv_stream_t* s) { (void)s; return 0; }
-    const char* uv_strerror(int e) { (void)e; return "libuv not available"; }
-    int uv_translate_sys_error(int e) { return e; }
-    /* Additional stubs for cmake's process/timer/signal support */
-    typedef struct uv_async_s uv_async_t;
-    typedef struct uv_idle_s uv_idle_t;
-    typedef struct uv_signal_s uv_signal_t;
-    typedef struct uv_timer_s uv_timer_t;
-    typedef struct uv_tty_s uv_tty_t;
-    typedef struct uv_process_s uv_process_t;
-    typedef struct uv_process_options_s uv_process_options_t;
-    typedef void (*uv_async_cb)(uv_async_t*);
-    typedef void (*uv_idle_cb)(uv_idle_t*);
-    typedef void (*uv_signal_cb)(uv_signal_t*, int);
-    typedef void (*uv_timer_cb)(uv_timer_t*);
-    int uv_async_init(uv_loop_t* l, uv_async_t* a, uv_async_cb cb) { (void)l;(void)a;(void)cb; return -1; }
-    int uv_async_send(uv_async_t* a) { (void)a; return -1; }
-    int uv_idle_init(uv_loop_t* l, uv_idle_t* h) { (void)l;(void)h; return -1; }
-    int uv_idle_start(uv_idle_t* h, uv_idle_cb cb) { (void)h;(void)cb; return -1; }
-    int uv_loop_init(uv_loop_t* l) { (void)l; return 0; }
-    int uv_pipe_init(uv_loop_t* l, uv_pipe_t* h, int ipc) { (void)l;(void)h;(void)ipc; return -1; }
-    int uv_signal_init(uv_loop_t* l, uv_signal_t* h) { (void)l;(void)h; return -1; }
-    int uv_signal_start(uv_signal_t* h, uv_signal_cb cb, int s) { (void)h;(void)cb;(void)s; return -1; }
-    int uv_signal_stop(uv_signal_t* h) { (void)h; return 0; }
-    int uv_spawn(uv_loop_t* l, uv_process_t* p, const uv_process_options_t* o) { (void)l;(void)p;(void)o; return -1; }
-    int uv_timer_init(uv_loop_t* l, uv_timer_t* h) { (void)l;(void)h; return -1; }
-    int uv_timer_start(uv_timer_t* h, uv_timer_cb cb, unsigned long long t, unsigned long long r) { (void)h;(void)cb;(void)t;(void)r; return -1; }
-    int uv_timer_stop(uv_timer_t* h) { (void)h; return 0; }
-    int uv_tty_init(uv_loop_t* l, uv_tty_t* h, int fd, int r) { (void)l;(void)h;(void)fd;(void)r; return -1; }
-    /* Stubs for filesystem operations used by cmSystemTools */
-    typedef struct uv_handle_s uv_handle_t;
-    typedef struct uv_write_s uv_write_t;
-    typedef struct uv_buf_s { char *base; size_t len; } uv_buf_t;
-    typedef void (*uv_close_cb)(uv_handle_t*);
-    typedef void (*uv_write_cb)(uv_write_t*, int);
-    void uv_close(uv_handle_t* h, uv_close_cb cb) { (void)h; if(cb) cb(h); }
-    int uv_is_closing(const uv_handle_t* h) { (void)h; return 1; }
-    int uv_idle_stop(uv_idle_t* h) { (void)h; return 0; }
-    int uv_fs_symlink(uv_loop_t* l, uv_fs_t* r, const char* p, const char* n, int f, uv_fs_cb cb) { (void)l;(void)r;(void)p;(void)n;(void)f;(void)cb; return -1; }
-    int uv_fs_link(uv_loop_t* l, uv_fs_t* r, const char* p, const char* n, uv_fs_cb cb) { (void)l;(void)r;(void)p;(void)n;(void)cb; return -1; }
-    int uv_fs_get_system_error(const uv_fs_t* r) { (void)r; return -1; }
-    int uv_write(uv_write_t* r, uv_stream_t* h, const uv_buf_t b[], unsigned int n, uv_write_cb cb) { (void)r;(void)h;(void)b;(void)n;(void)cb; return -1; }
-    /* Stubs for ctest process management */
-    uv_buf_t uv_buf_init(char* base, unsigned int len) { uv_buf_t buf; buf.base = base; buf.len = len; return buf; }
-    int uv_cpumask_size(void) { return 0; }
-    int uv_process_kill(uv_process_t* h, int sig) { (void)h; (void)sig; return -1; }
-    int uv_is_active(const uv_handle_t* h) { (void)h; return 0; }
-    int uv_is_readable(const uv_stream_t* s) { (void)s; return 0; }
-    int uv_is_writable(const uv_stream_t* s) { (void)s; return 0; }
-  UVCODE
-    # Write minimal CMakeLists.txt — just builds stub.c into a static lib
-    printf 'project(libuv C)\nadd_library(cmlibuv STATIC stub.c)\ntarget_include_directories(cmlibuv PUBLIC include)\n' > ../Utilities/cmlibuv/CMakeLists.txt
-
+    # Keep CMake's Linux POSIX host defaults while selecting libuv's Redox
+    # poll(2) backend instead of its Linux epoll/inotify implementation.
     cmake .. \
       -DCMAKE_TOOLCHAIN_FILE=${toolchainFile} \
+      -DCMLIBUV_TARGET_REDOX=ON \
       -DCMAKE_INSTALL_PREFIX=$out \
       -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_TESTING=OFF \
