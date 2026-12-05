@@ -46,6 +46,20 @@ let
       fi
     '
 
+    /nix/system/profile/bin/bash -c '
+      output=$(printf "%s\n" caller-input | /bin/snix build --expr "derivation {
+        name = \"build-stdin-eof\";
+        builder = \"/nix/system/profile/bin/bash\";
+        args = [\"-c\" \"exec 3<&0 && ! read -r -u 3 && printf eof > \\\$out\"];
+        system = \"x86_64-unknown-redox\";
+      }")
+      if [[ $output == /nix/store/* && -f $output && $(<"$output") == eof ]]; then
+        echo "FUNC_TEST:snix-builder-stdin-eof:PASS"
+      else
+        echo "FUNC_TEST:snix-builder-stdin-eof:FAIL:builder could read caller input or had no valid stdin"
+      fi
+    '
+
     # ── snix-build-cargo: hello world cargo in sandbox ──
     echo "--- snix-build-cargo ---"
     /nix/system/profile/bin/bash -c '

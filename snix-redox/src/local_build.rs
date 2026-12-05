@@ -479,6 +479,9 @@ fn build_derivation_inner(
     // This also avoids a hang when the proxy sandbox is active: leaked
     // fds from the proxy setup (cap_fd, scheme socket) could prevent
     // pipe EOF from reaching the poll()-based read2 in std.
+    // Derivations are non-interactive. Do not pass the caller's console or
+    // pipe to builders; this also preserves Command::output's stdin contract.
+    cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());
     cmd.stderr(std::process::Stdio::piped());
 

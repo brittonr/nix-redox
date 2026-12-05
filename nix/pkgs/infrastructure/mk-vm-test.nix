@@ -36,6 +36,9 @@ let
       GREEN="" RED="" YELLOW="" CYAN="" BOLD="" RESET=""
     fi
 
+    # Run the pinned VMM and proof tools with their own Nix closure.
+    unset LD_LIBRARY_PATH
+
     # === Millisecond timing ===
     ms_now() { echo $(( $(date +%s%N) / 1000000 )); }
     fmt_ms() {
