@@ -642,6 +642,14 @@ let
     redoxfs-build = packages.redoxfs;
     installer-build = packages.installer;
 
+    self-hosting-proof-capture = pkgs.runCommand "test-self-hosting-proof-capture" { } ''
+      mkdir tests
+      cp ${../../scripts/self-hosting-proof-capture.py} tests/self-hosting-proof-capture.py
+      cp ${../../scripts/test-self-hosting-proof-capture.py} tests/test-self-hosting-proof-capture.py
+      ${pkgs.python3}/bin/python3 tests/test-self-hosting-proof-capture.py
+      touch "$out"
+    '';
+
     # snix host-side unit tests (502 tests, runs on linux, no VM needed)
     snix-test = snixHostTests.test.check."snix-redox".overrideAttrs (old: {
       # Upstream snix-glue Fetcher::new() creates a reqwest Client that

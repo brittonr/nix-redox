@@ -83,7 +83,10 @@ Successful proof wrappers refresh these repo files:
 - `docs/self-hosting/latest-success.json`
 - `docs/self-hosting/latest-success.md`
 
-Failed runs keep their capture directories for debugging but do not replace the latest-success index.
+Index entries require a zero exit status, suite start and completion markers,
+at least one passing check, and no failing checks. A zero exit without those
+markers or checks (for example `--help`) is `incomplete`, not a proof. Failed,
+timed-out, and incomplete runs keep their captures without replacing the index.
 
 ## Notes for evidence and roadmap docs
 

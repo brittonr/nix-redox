@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 from datetime import datetime
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,13 @@ KNOWN_FLOWS = [
     "native-rebuild-test",
 ]
 MILESTONE_RE = re.compile(r"✓ \[(.*?)\] (.+)$")
+
+
+class ProofVerdict(str, Enum):
+    PASS = "pass"
+    FAIL = "fail"
+    TIMEOUT = "timeout"
+    INCOMPLETE = "incomplete"
 
 
 def now_local() -> datetime:
@@ -201,12 +209,16 @@ def parse_runner_metadata(runner_text: str) -> dict[str, Any]:
     return meta
 
 
-def detect_verdict(exit_code: int, tests_complete: bool, runner_text: str, fail_count: int) -> str:
+def detect_verdict(exit_code: int, tests: dict[str, Any], runner_text: str) -> ProofVerdict:
+    if tests["fail"]:
+        return ProofVerdict.FAIL
     if exit_code == 0:
-        return "pass"
-    if "TESTS DID NOT COMPLETE" in runner_text and not tests_complete and fail_count == 0:
-        return "timeout"
-    return "fail"
+        if tests["tests_started"] and tests["tests_complete"] and tests["pass"] > 0:
+            return ProofVerdict.PASS
+        return ProofVerdict.INCOMPLETE
+    if "TESTS DID NOT COMPLETE" in runner_text and not tests["tests_complete"]:
+        return ProofVerdict.TIMEOUT
+    return ProofVerdict.FAIL
 
 
 def duration_seconds(started_at: str, finished_at: str) -> int | None:
@@ -431,7 +443,7 @@ def cmd_finalize(args: argparse.Namespace) -> int:
     tests = parse_test_counts(serial_text)
     artifacts = parse_artifacts(serial_text)
     runner = parse_runner_metadata(runner_text)
-    verdict = detect_verdict(args.exit_code, tests["tests_complete"], runner_text, tests["fail"])
+    verdict = detect_verdict(args.exit_code, tests, runner_text)
 
     summary = {
         "schema_version": SCHEMA_VERSION,
@@ -441,7 +453,7 @@ def cmd_finalize(args: argparse.Namespace) -> int:
         "finished_at": finished_at,
         "duration_seconds": duration_seconds(started_at, finished_at),
         "exit_code": args.exit_code,
-        "verdict": verdict,
+        "verdict": verdict.value,
         "capture_dir": str(run_dir),
         "command": state["command"],
         "bundle": state.get("bundle"),
@@ -526,7 +538,7 @@ def cmd_finalize(args: argparse.Namespace) -> int:
     }
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    if verdict == "pass":
+    if verdict is ProofVerdict.PASS:
         index_json_path = Path(state["index_json"])
         index = load_index(index_json_path)
         record = {
