@@ -143,6 +143,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Snix scans build outputs in fixed-size chunks and hashes NARs incrementally.
+  Registering a disk image no longer requires allocating its full size.
+
+- The native LLVM toolchain file supplies relibc and libc++ to CMake's nested
+  compiler checks as well as the final build.
+
+- Snix local builders get valid EOF on stdin instead of inheriting the caller's
+  console or pipe. A Redox guest probe ran Clang and checked EOF in both cases.
+- VM proofs ignore the host's `LD_LIBRARY_PATH`, which could otherwise mix
+  incompatible libraries into the pinned QEMU executable.
+
+- Only completed proof suites with passing checks can refresh the self-hosting
+  success index. Help invocations and empty captures leave prior receipts intact.
+
 - `builtins.removeAttrs` forces each key before string coercion, so flake
   wiring that passes thunked input names no longer panics with
   `Thunk::value called on a suspended thunk`.

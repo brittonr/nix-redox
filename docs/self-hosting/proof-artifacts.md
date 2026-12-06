@@ -439,6 +439,8 @@ Capture: `aspen3:/var/tmp/redox-llvm-proof-f4152/capture/`.
 With the runtime libraries initialized in the toolchain file, a host CMake
 fixture with the Redox archives linked both `try_compile` probes and both
 final static executables. That fixture does not prove the full LLVM build.
+The proof app and LLVM source mirror both evaluate from committed revision
+`4b28b6d` without relying on any dirty-worktree changes.
 
 ## Native install-media registration
 
