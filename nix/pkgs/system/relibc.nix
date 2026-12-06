@@ -47,34 +47,8 @@ let
       "installPhase"
     ];
 
-    patches = [
-      # Embedded relibc copies in DSOs need process, namespace, CWD and shared
-      # userspace filetable state before constructors, including LOCAL symbols.
-      ./patches/relibc/patch-relibc-dso-runtime.patch
-      ./patches/relibc/patch-relibc-dso-environ.patch
-      ./patches/relibc/patch-relibc-environ-dso-init.patch
-      # Pre-fault thread stack pages after mmap
-      ./patches/relibc/patch-relibc-prefault-stack.patch
-      # Main thread gets 8MB mmap'd stack (kernel only gives ~8KB)
-      ./patches/relibc/patch-relibc-grow-main-stack.patch
-      # abort() uses _exit(134) instead of ud2 instruction
-      ./patches/relibc/patch-relibc-abort-dso.patch
-      # Add execvpe() for PATH search with explicit envp
-      ./patches/relibc/patch-relibc-execvpe.patch
-      # ld_so argv UTF-8: to_string_lossy() instead of _exit(1)
-      ./patches/relibc/patch-relibc-ld-so-argv-utf8.patch
-      # Replace futex-based CLONE_LOCK with AtomicI32 + sched_yield()
-      ./patches/relibc/patch-relibc-fork-lock.patch
-      # child_hook reads fork_inner's stack-resident scratchpad after calling
-      # close(), whose return address overwrites new_filetable_fd; snapshot first
-      ./patches/relibc/patch-relibc-fork-scratchpad.patch
-      # Preserve the interrupted copy loop's RCX across signal selection.
-      ./patches/relibc/patch-relibc-signal-rcx.patch
-      # Bootstrap local data GOT slots even without a libc.so dependency.
-      ./patches/relibc/patch-relibc-ld-so-self-got.patch
-      # Embedded DSO constructors must not reset an existing worker's stack.
-      ./patches/relibc/patch-relibc-pthread-init-once.patch
-    ];
+    # Shared with the guest build (native-kernel-rebuild-bundle.nix).
+    patches = import ./patches/relibc/series.nix;
 
     postUnpack = ''
       # Copy git submodules from flake inputs
@@ -152,6 +126,9 @@ pkgs.stdenv.mkDerivation {
 
   TARGET = redoxTarget;
   RUST_SRC_PATH = "${rustToolchain}/lib/rustlib/src/rust/library";
+
+  # The guest prepares the same tree (flake check relibc-source-agreement).
+  passthru.src = patchedSrc;
 
   # Makefile's RUSTCFLAGS only reach the final cargo-rustc invocation. Cargo
   # target flags also cover its dependencies and the core/alloc build-std units

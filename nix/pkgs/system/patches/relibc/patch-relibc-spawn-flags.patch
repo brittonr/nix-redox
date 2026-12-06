@@ -1,0 +1,61 @@
+--- a/src/header/spawn/spawn_attr.rs
++++ b/src/header/spawn/spawn_attr.rs
+@@ -14,26 +14,28 @@ use crate::{
+     platform::types::pid_t,
+ };
+ 
++// Distinct bits, as POSIX requires of flags that are OR'd together; the
++// values are musl's and glibc's.
+ bitflags::bitflags! {
+     pub struct Flags: c_short
+     {
+-        const POSIX_SPAWN_RESETIDS = 1;
+-        const POSIX_SPAWN_SETPGROUP = 2;
+-        const POSIX_SPAWN_SETSIGDEF = 3;
+-        const POSIX_SPAWN_SETSIGMASK = 4;
+-        const POSIX_SPAWN_SETSCHEDPARAM = 5;
+-        const POSIX_SPAWN_SETSCHEDULER = 6;
+-        const POSIX_SPAWN_SETSID = 7;
++        const POSIX_SPAWN_RESETIDS = 0x01;
++        const POSIX_SPAWN_SETPGROUP = 0x02;
++        const POSIX_SPAWN_SETSIGDEF = 0x04;
++        const POSIX_SPAWN_SETSIGMASK = 0x08;
++        const POSIX_SPAWN_SETSCHEDPARAM = 0x10;
++        const POSIX_SPAWN_SETSCHEDULER = 0x20;
++        const POSIX_SPAWN_SETSID = 0x80;
+     }
+ }
+ 
+-pub const POSIX_SPAWN_RESETIDS: c_short = 1;
+-pub const POSIX_SPAWN_SETPGROUP: c_short = 2;
+-pub const POSIX_SPAWN_SETSIGDEF: c_short = 3;
+-pub const POSIX_SPAWN_SETSIGMASK: c_short = 4;
+-pub const POSIX_SPAWN_SETSCHEDPARAM: c_short = 5;
+-pub const POSIX_SPAWN_SETSCHEDULER: c_short = 6;
+-pub const POSIX_SPAWN_SETSID: c_short = 7;
++pub const POSIX_SPAWN_RESETIDS: c_short = 0x01;
++pub const POSIX_SPAWN_SETPGROUP: c_short = 0x02;
++pub const POSIX_SPAWN_SETSIGDEF: c_short = 0x04;
++pub const POSIX_SPAWN_SETSIGMASK: c_short = 0x08;
++pub const POSIX_SPAWN_SETSCHEDPARAM: c_short = 0x10;
++pub const POSIX_SPAWN_SETSCHEDULER: c_short = 0x20;
++pub const POSIX_SPAWN_SETSID: c_short = 0x80;
+ 
+ /// A spawn attributes object.
+ #[repr(C)]
+--- a/src/platform/redox/mod.rs
++++ b/src/platform/redox/mod.rs
+@@ -1459,9 +1459,11 @@ impl Pal for Sys {
+         if let Some(attr) = fat {
+             let flags = Flags::from_bits(attr.flags).ok_or(Errno(EINVAL))?;
+ 
+-            if flags.contains(Flags::POSIX_SPAWN_SETPGROUP) && attr.pgroup != 0 {
++            // A zero spawn-pgroup puts the child in a new group named after
++            // its own pid (procmgr's setpgid maps pgid 0 to the target).
++            if flags.contains(Flags::POSIX_SPAWN_SETPGROUP) {
+                 redox_rt::sys::posix_setpgid(
+-                    proc_fd.as_raw_fd(),
++                    child.pid,
+                     usize::try_from(attr.pgroup).map_err(|_| Errno(EINVAL))?,
+                 )?;
+             }

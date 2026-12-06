@@ -1,0 +1,39 @@
+--- a/src/header/mod.rs
++++ b/src/header/mod.rs
+@@ -173,7 +173,7 @@ pub mod sys_syscall;
+ pub mod sys_time;
+ #[deprecated]
+ pub mod sys_timeb;
+-//pub mod sys_times;
++pub mod sys_times;
+ pub mod arch_aarch64_user;
+ pub mod arch_riscv64_user;
+ pub mod arch_x64_user;
+--- a/src/header/sys_times/mod.rs
++++ b/src/header/sys_times/mod.rs
+@@ -2,7 +2,10 @@
+ //!
+ //! See <https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_times.h.html>.
+ 
+-use crate::platform::types::clock_t;
++use crate::{
++    header::errno::ENOSYS,
++    platform::{self, types::clock_t},
++};
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/sys_times.h.html>.
+ #[repr(C)]
+@@ -14,7 +17,11 @@ pub struct tms {
+ }
+ 
+ /// See <https://pubs.opengroup.org/onlinepubs/9799919799/functions/times.html>.
++///
++/// Fails with `ENOSYS`: no per-process CPU time is accounted for programs to
++/// read (Redox's kernel clocks are CLOCK_REALTIME and CLOCK_MONOTONIC only).
+ #[unsafe(no_mangle)]
+-pub extern "C" fn times(out: *mut tms) -> clock_t {
+-    todo_panic!(0, "TODO: times not implemented");
++pub extern "C" fn times(_out: *mut tms) -> clock_t {
++    platform::ERRNO.set(ENOSYS);
++    -1
+ }

@@ -1,0 +1,27 @@
+--- a/src/header/string/mod.rs
++++ b/src/header/string/mod.rs
+@@ -598,7 +598,9 @@
+ pub unsafe extern "C" fn strrchr(s: *const c_char, c: c_int) -> *mut c_char {
+     let len = unsafe { strlen(s) } as isize;
+     let c = c as c_char;
+-    let mut i = len - 1;
++    // POSIX: the terminating NUL is part of the string, so strrchr(s, 0)
++    // returns a pointer to the terminator rather than NULL.
++    let mut i = len;
+     while i >= 0 {
+         if unsafe { *s.offset(i) } == c {
+             return unsafe { s.offset(i) }.cast_mut();
+--- a/src/header/wchar/mod.rs
++++ b/src/header/wchar/mod.rs
+@@ -737,6 +737,11 @@
+         i += 1;
+     }
+ 
++    // POSIX: the terminating null wide character is part of the string.
++    if wc == 0 {
++        return unsafe { ws1.add(i) }.cast_mut();
++    }
++
+     last_matching_wc.cast_mut()
+ }
+ 

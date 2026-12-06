@@ -106,7 +106,11 @@ in
       ++ opt "dust"
       ++ opt "snix"
       ++ opt "redox-bash"
-      ++ opt "wasmtime-redox";
+      ++ opt "wasmtime-redox"
+      ++ opt "dso-fault-test";
+
+    # dso-fault-test runs through its own ld.so and shared object in lib/.
+    selfHostingPackages = opt "dso-fault-test";
 
     shellAliases = {
       ls = "ls --color=auto";

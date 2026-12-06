@@ -1,0 +1,284 @@
+cflags -fno-strict-overflow -Wsign-compare -Wunreachable-code -DNDEBUG -g -O3 -Wall -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -I./Include/internal -I./Include/internal/mimalloc -I. -I./Include
+compile Programs/_freeze_module.o Programs/_freeze_module.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Modules/getpath_noop.o Modules/getpath_noop.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/token.o Parser/token.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/pegen.o Parser/pegen.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/pegen_errors.o Parser/pegen_errors.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/action_helpers.o Parser/action_helpers.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/parser.o Parser/parser.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/string_parser.o Parser/string_parser.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/peg_api.o Parser/peg_api.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/lexer/buffer.o Parser/lexer/buffer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/lexer/lexer.o Parser/lexer/lexer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/lexer/state.o Parser/lexer/state.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/tokenizer/file_tokenizer.o Parser/tokenizer/file_tokenizer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/tokenizer/readline_tokenizer.o Parser/tokenizer/readline_tokenizer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/tokenizer/string_tokenizer.o Parser/tokenizer/string_tokenizer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/tokenizer/utf8_tokenizer.o Parser/tokenizer/utf8_tokenizer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/tokenizer/helpers.o Parser/tokenizer/helpers.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Parser/myreadline.o Parser/myreadline.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/abstract.o Objects/abstract.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/boolobject.o Objects/boolobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/bytes_methods.o Objects/bytes_methods.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/bytearrayobject.o Objects/bytearrayobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/bytesobject.o Objects/bytesobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/call.o Objects/call.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/capsule.o Objects/capsule.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/cellobject.o Objects/cellobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/classobject.o Objects/classobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/codeobject.o Objects/codeobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/complexobject.o Objects/complexobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/descrobject.o Objects/descrobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/enumobject.o Objects/enumobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/exceptions.o Objects/exceptions.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/genericaliasobject.o Objects/genericaliasobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/genobject.o Objects/genobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/fileobject.o Objects/fileobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/floatobject.o Objects/floatobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/frameobject.o Objects/frameobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/funcobject.o Objects/funcobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/iterobject.o Objects/iterobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/listobject.o Objects/listobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/longobject.o Objects/longobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/dictobject.o Objects/dictobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/odictobject.o Objects/odictobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/memoryobject.o Objects/memoryobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/methodobject.o Objects/methodobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/moduleobject.o Objects/moduleobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/namespaceobject.o Objects/namespaceobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/object.o Objects/object.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/obmalloc.o Objects/obmalloc.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/picklebufobject.o Objects/picklebufobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/rangeobject.o Objects/rangeobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/setobject.o Objects/setobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/sliceobject.o Objects/sliceobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/structseq.o Objects/structseq.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/tupleobject.o Objects/tupleobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/typeobject.o Objects/typeobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/typevarobject.o Objects/typevarobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/unicodeobject.o Objects/unicodeobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/unicodectype.o Objects/unicodectype.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/unionobject.o Objects/unionobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Objects/weakrefobject.o Objects/weakrefobject.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/_warnings.o Python/_warnings.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/Python-ast.o Python/Python-ast.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/Python-tokenize.o Python/Python-tokenize.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/asdl.o Python/asdl.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/assemble.o Python/assemble.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/ast.o Python/ast.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/ast_opt.o Python/ast_opt.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/ast_unparse.o Python/ast_unparse.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/bltinmodule.o Python/bltinmodule.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/brc.o Python/brc.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/ceval.o Python/ceval.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/codecs.o Python/codecs.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/compile.o Python/compile.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/context.o Python/context.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/critical_section.o Python/critical_section.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/crossinterp.o Python/crossinterp.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/dynamic_annotations.o Python/dynamic_annotations.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/errors.o Python/errors.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/flowgraph.o Python/flowgraph.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/frame.o Python/frame.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/frozenmain.o Python/frozenmain.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/future.o Python/future.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/gc.o Python/gc.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/gc_free_threading.o Python/gc_free_threading.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/gc_gil.o Python/gc_gil.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/getargs.o Python/getargs.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/getcompiler.o Python/getcompiler.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/getcopyright.o Python/getcopyright.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/getplatform.o ./Python/getplatform.c "${cflags[@]}" -DPy_BUILD_CORE '-DPLATFORM="redox"'
+compile Python/getversion.o Python/getversion.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/ceval_gil.o Python/ceval_gil.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/hamt.o Python/hamt.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/hashtable.o Python/hashtable.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/import.o Python/import.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/importdl.o ./Python/importdl.c "${cflags[@]}" -DPy_BUILD_CORE -I.
+compile Python/initconfig.o Python/initconfig.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/interpconfig.o Python/interpconfig.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/instrumentation.o Python/instrumentation.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/instruction_sequence.o Python/instruction_sequence.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/intrinsics.o Python/intrinsics.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/jit.o Python/jit.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/legacy_tracing.o Python/legacy_tracing.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/lock.o Python/lock.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/marshal.o Python/marshal.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/modsupport.o Python/modsupport.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/mysnprintf.o Python/mysnprintf.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/mystrtoul.o Python/mystrtoul.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/object_stack.o Python/object_stack.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/optimizer.o Python/optimizer.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/optimizer_analysis.o Python/optimizer_analysis.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/optimizer_symbols.o Python/optimizer_symbols.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/parking_lot.o Python/parking_lot.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pathconfig.o Python/pathconfig.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/preconfig.o Python/preconfig.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pyarena.o Python/pyarena.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pyctype.o Python/pyctype.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pyfpe.o Python/pyfpe.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pyhash.o Python/pyhash.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pylifecycle.o Python/pylifecycle.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pymath.o Python/pymath.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pystate.o Python/pystate.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pythonrun.o Python/pythonrun.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pytime.o Python/pytime.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/qsbr.o Python/qsbr.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/bootstrap_hash.o Python/bootstrap_hash.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/specialize.o Python/specialize.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/structmember.o Python/structmember.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/symtable.o Python/symtable.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/sysmodule.o ./Python/sysmodule.c "${cflags[@]}" -DPy_BUILD_CORE '-DABIFLAGS=""'
+compile Python/thread.o Python/thread.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/traceback.o Python/traceback.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/tracemalloc.o Python/tracemalloc.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/getopt.o Python/getopt.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pystrcmp.o Python/pystrcmp.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pystrtod.o Python/pystrtod.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/pystrhex.o Python/pystrhex.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/dtoa.o Python/dtoa.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/formatter_unicode.o Python/formatter_unicode.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/fileutils.o Python/fileutils.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/suggestions.o Python/suggestions.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/perf_trampoline.o Python/perf_trampoline.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/perf_jit_trampoline.o Python/perf_jit_trampoline.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Python/dynload_shlib.o ./Python/dynload_shlib.c "${cflags[@]}" -DPy_BUILD_CORE '-DSOABI="cpython-313"'
+compile Modules/config.o Modules/config.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Modules/main.o Modules/main.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Modules/gcmodule.o Modules/gcmodule.c "${cflags[@]}" -DPy_BUILD_CORE
+compile Modules/arraymodule.o ./Modules/arraymodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_asynciomodule.o ./Modules/_asynciomodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_bisectmodule.o ./Modules/_bisectmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_contextvarsmodule.o ./Modules/_contextvarsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_csv.o ./Modules/_csv.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_heapqmodule.o ./Modules/_heapqmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_json.o ./Modules/_json.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_lsprof.o ./Modules/_lsprof.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/rotatingtree.o ./Modules/rotatingtree.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_opcode.o ./Modules/_opcode.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_pickle.o ./Modules/_pickle.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_queuemodule.o ./Modules/_queuemodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_randommodule.o ./Modules/_randommodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_struct.o ./Modules/_struct.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_interpretersmodule.o ./Modules/_interpretersmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_interpchannelsmodule.o ./Modules/_interpchannelsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_interpqueuesmodule.o ./Modules/_interpqueuesmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_zoneinfo.o ./Modules/_zoneinfo.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/mathmodule.o ./Modules/mathmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cmathmodule.o ./Modules/cmathmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_statisticsmodule.o ./Modules/_statisticsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_datetimemodule.o ./Modules/_datetimemodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_decimal/libmpdec/basearith.o ./Modules/_decimal/libmpdec/basearith.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/constants.o ./Modules/_decimal/libmpdec/constants.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/context.o ./Modules/_decimal/libmpdec/context.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/convolute.o ./Modules/_decimal/libmpdec/convolute.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/crt.o ./Modules/_decimal/libmpdec/crt.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/difradix2.o ./Modules/_decimal/libmpdec/difradix2.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/fnt.o ./Modules/_decimal/libmpdec/fnt.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/fourstep.o ./Modules/_decimal/libmpdec/fourstep.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/io.o ./Modules/_decimal/libmpdec/io.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/mpalloc.o ./Modules/_decimal/libmpdec/mpalloc.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/mpdecimal.o ./Modules/_decimal/libmpdec/mpdecimal.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/numbertheory.o ./Modules/_decimal/libmpdec/numbertheory.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/sixstep.o ./Modules/_decimal/libmpdec/sixstep.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+compile Modules/_decimal/libmpdec/transpose.o ./Modules/_decimal/libmpdec/transpose.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}"
+archive Modules/_decimal/libmpdec/libmpdec.a Modules/_decimal/libmpdec/basearith.o Modules/_decimal/libmpdec/constants.o Modules/_decimal/libmpdec/context.o Modules/_decimal/libmpdec/convolute.o Modules/_decimal/libmpdec/crt.o Modules/_decimal/libmpdec/difradix2.o Modules/_decimal/libmpdec/fnt.o Modules/_decimal/libmpdec/fourstep.o Modules/_decimal/libmpdec/io.o Modules/_decimal/libmpdec/mpalloc.o Modules/_decimal/libmpdec/mpdecimal.o Modules/_decimal/libmpdec/numbertheory.o Modules/_decimal/libmpdec/sixstep.o Modules/_decimal/libmpdec/transpose.o
+compile Modules/_decimal/_decimal.o ./Modules/_decimal/_decimal.c -I./Modules/_decimal/libmpdec -DCONFIG_64=1 -DANSI=1 -DHAVE_UINT128_T=1 "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/binascii.o ./Modules/binascii.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/md5module.o ./Modules/md5module.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_hacl/Hacl_Hash_MD5.o ./Modules/_hacl/Hacl_Hash_MD5.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/sha1module.o ./Modules/sha1module.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_hacl/Hacl_Hash_SHA1.o ./Modules/_hacl/Hacl_Hash_SHA1.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_hacl/Hacl_Hash_SHA2.o ./Modules/_hacl/Hacl_Hash_SHA2.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}"
+archive Modules/_hacl/libHacl_Hash_SHA2.a Modules/_hacl/Hacl_Hash_SHA2.o
+compile Modules/sha2module.o ./Modules/sha2module.c -I./Modules/_hacl/include "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/sha3module.o ./Modules/sha3module.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_hacl/Hacl_Hash_SHA3.o ./Modules/_hacl/Hacl_Hash_SHA3.c -I./Modules/_hacl/include -D_BSD_SOURCE -D_DEFAULT_SOURCE "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_blake2/blake2module.o ./Modules/_blake2/blake2module.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_blake2/blake2b_impl.o ./Modules/_blake2/blake2b_impl.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_blake2/blake2s_impl.o ./Modules/_blake2/blake2s_impl.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/expat/xmlparse.o ./Modules/expat/xmlparse.c -I./Modules/expat "${cflags[@]}"
+compile Modules/expat/xmlrole.o ./Modules/expat/xmlrole.c -I./Modules/expat "${cflags[@]}"
+compile Modules/expat/xmltok.o ./Modules/expat/xmltok.c -I./Modules/expat "${cflags[@]}"
+archive Modules/expat/libexpat.a Modules/expat/xmlparse.o Modules/expat/xmlrole.o Modules/expat/xmltok.o
+compile Modules/pyexpat.o ./Modules/pyexpat.c -I./Modules/expat "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_elementtree.o ./Modules/_elementtree.c -I./Modules/expat "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_cn.o ./Modules/cjkcodecs/_codecs_cn.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_hk.o ./Modules/cjkcodecs/_codecs_hk.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_iso2022.o ./Modules/cjkcodecs/_codecs_iso2022.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_jp.o ./Modules/cjkcodecs/_codecs_jp.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_kr.o ./Modules/cjkcodecs/_codecs_kr.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/_codecs_tw.o ./Modules/cjkcodecs/_codecs_tw.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/cjkcodecs/multibytecodec.o ./Modules/cjkcodecs/multibytecodec.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/unicodedata.o ./Modules/unicodedata.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/fcntlmodule.o ./Modules/fcntlmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/grpmodule.o ./Modules/grpmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/mmapmodule.o ./Modules/mmapmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_posixsubprocess.o ./Modules/_posixsubprocess.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/resource.o ./Modules/resource.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/selectmodule.o ./Modules/selectmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/socketmodule.o ./Modules/socketmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/syslogmodule.o ./Modules/syslogmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/termios.o ./Modules/termios.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_multiprocessing/posixshmem.o ./Modules/_multiprocessing/posixshmem.c -I./Modules/_multiprocessing "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/atexitmodule.o ./Modules/atexitmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/faulthandler.o ./Modules/faulthandler.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/posixmodule.o ./Modules/posixmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/signalmodule.o ./Modules/signalmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_tracemalloc.o ./Modules/_tracemalloc.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_suggestions.o ./Modules/_suggestions.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_codecsmodule.o ./Modules/_codecsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_collectionsmodule.o ./Modules/_collectionsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/errnomodule.o ./Modules/errnomodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/_iomodule.o ./Modules/_io/_iomodule.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/iobase.o ./Modules/_io/iobase.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/fileio.o ./Modules/_io/fileio.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/bytesio.o ./Modules/_io/bytesio.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/bufferedio.o ./Modules/_io/bufferedio.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/textio.o ./Modules/_io/textio.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_io/stringio.o ./Modules/_io/stringio.c -I./Modules/_io "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/itertoolsmodule.o ./Modules/itertoolsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_sre/sre.o ./Modules/_sre/sre.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_sysconfig.o ./Modules/_sysconfig.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_threadmodule.o ./Modules/_threadmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/timemodule.o ./Modules/timemodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_typingmodule.o ./Modules/_typingmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_weakref.o ./Modules/_weakref.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_abc.o ./Modules/_abc.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_functoolsmodule.o ./Modules/_functoolsmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_localemodule.o ./Modules/_localemodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_operator.o ./Modules/_operator.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/_stat.o ./Modules/_stat.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/symtablemodule.o ./Modules/symtablemodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/pwdmodule.o ./Modules/pwdmodule.c "${cflags[@]}" -DPy_BUILD_CORE_BUILTIN
+compile Modules/getbuildinfo.o ./Modules/getbuildinfo.c "${cflags[@]}" -DPy_BUILD_CORE '-DGITVERSION=""' '-DGITTAG=""' '-DGITBRANCH=""'
+link Programs/_freeze_module Programs/_freeze_module.o Modules/getpath_noop.o Modules/getbuildinfo.o Parser/token.o Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/buffer.o Parser/lexer/lexer.o Parser/lexer/state.o Parser/tokenizer/file_tokenizer.o Parser/tokenizer/readline_tokenizer.o Parser/tokenizer/string_tokenizer.o Parser/tokenizer/utf8_tokenizer.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/iterobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicodeobject.o Objects/unicodectype.o Objects/unionobject.o Objects/weakrefobject.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_opt.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/formatter_unicode.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/dynload_shlib.o Modules/config.o Modules/main.o Modules/gcmodule.o Modules/arraymodule.o Modules/_asynciomodule.o Modules/_bisectmodule.o Modules/_contextvarsmodule.o Modules/_csv.o Modules/_heapqmodule.o Modules/_json.o Modules/_lsprof.o Modules/rotatingtree.o Modules/_opcode.o Modules/_pickle.o Modules/_queuemodule.o Modules/_randommodule.o Modules/_struct.o Modules/_interpretersmodule.o Modules/_interpchannelsmodule.o Modules/_interpqueuesmodule.o Modules/_zoneinfo.o Modules/mathmodule.o Modules/cmathmodule.o Modules/_statisticsmodule.o Modules/_datetimemodule.o Modules/_decimal/_decimal.o Modules/binascii.o Modules/md5module.o Modules/_hacl/Hacl_Hash_MD5.o Modules/sha1module.o Modules/_hacl/Hacl_Hash_SHA1.o Modules/sha2module.o Modules/sha3module.o Modules/_hacl/Hacl_Hash_SHA3.o Modules/_blake2/blake2module.o Modules/_blake2/blake2b_impl.o Modules/_blake2/blake2s_impl.o Modules/pyexpat.o Modules/_elementtree.o Modules/cjkcodecs/_codecs_cn.o Modules/cjkcodecs/_codecs_hk.o Modules/cjkcodecs/_codecs_iso2022.o Modules/cjkcodecs/_codecs_jp.o Modules/cjkcodecs/_codecs_kr.o Modules/cjkcodecs/_codecs_tw.o Modules/cjkcodecs/multibytecodec.o Modules/unicodedata.o Modules/fcntlmodule.o Modules/grpmodule.o Modules/mmapmodule.o Modules/_posixsubprocess.o Modules/resource.o Modules/selectmodule.o Modules/socketmodule.o Modules/syslogmodule.o Modules/termios.o Modules/_multiprocessing/posixshmem.o Modules/atexitmodule.o Modules/faulthandler.o Modules/posixmodule.o Modules/signalmodule.o Modules/_tracemalloc.o Modules/_suggestions.o Modules/_codecsmodule.o Modules/_collectionsmodule.o Modules/errnomodule.o Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o Modules/itertoolsmodule.o Modules/_sre/sre.o Modules/_sysconfig.o Modules/_threadmodule.o Modules/timemodule.o Modules/_typingmodule.o Modules/_weakref.o Modules/_abc.o Modules/_functoolsmodule.o Modules/_localemodule.o Modules/_operator.o Modules/_stat.o Modules/symtablemodule.o Modules/pwdmodule.o -ldl -lpthread -lm -lm -lm -lm -lm Modules/_decimal/libmpdec/libmpdec.a Modules/_hacl/libHacl_Hash_SHA2.a -lm Modules/expat/libexpat.a -lm
+compile Programs/python.o ./Programs/python.c "${cflags[@]}" -DPy_BUILD_CORE
+freeze getpath ./Modules/getpath.py Python/frozen_modules/getpath.h
+compile Modules/getpath.o ./Modules/getpath.c "${cflags[@]}" -DPy_BUILD_CORE '-DPYTHONPATH=""' '-DPREFIX="/usr"' '-DEXEC_PREFIX="/usr"' '-DVERSION="3.13"' '-DVPATH=""' '-DPLATLIBDIR="lib"' '-DPYTHONFRAMEWORK=""'
+freeze importlib._bootstrap ./Lib/importlib/_bootstrap.py Python/frozen_modules/importlib._bootstrap.h
+freeze importlib._bootstrap_external ./Lib/importlib/_bootstrap_external.py Python/frozen_modules/importlib._bootstrap_external.h
+freeze zipimport ./Lib/zipimport.py Python/frozen_modules/zipimport.h
+freeze abc ./Lib/abc.py Python/frozen_modules/abc.h
+freeze codecs ./Lib/codecs.py Python/frozen_modules/codecs.h
+freeze io ./Lib/io.py Python/frozen_modules/io.h
+freeze _collections_abc ./Lib/_collections_abc.py Python/frozen_modules/_collections_abc.h
+freeze _sitebuiltins ./Lib/_sitebuiltins.py Python/frozen_modules/_sitebuiltins.h
+freeze genericpath ./Lib/genericpath.py Python/frozen_modules/genericpath.h
+freeze ntpath ./Lib/ntpath.py Python/frozen_modules/ntpath.h
+freeze posixpath ./Lib/posixpath.py Python/frozen_modules/posixpath.h
+freeze os ./Lib/os.py Python/frozen_modules/os.h
+freeze site ./Lib/site.py Python/frozen_modules/site.h
+freeze stat ./Lib/stat.py Python/frozen_modules/stat.h
+freeze importlib.util ./Lib/importlib/util.py Python/frozen_modules/importlib.util.h
+freeze importlib.machinery ./Lib/importlib/machinery.py Python/frozen_modules/importlib.machinery.h
+freeze runpy ./Lib/runpy.py Python/frozen_modules/runpy.h
+freeze __hello__ ./Lib/__hello__.py Python/frozen_modules/__hello__.h
+freeze __phello__ ./Lib/__phello__/__init__.py Python/frozen_modules/__phello__.h
+freeze __phello__.ham ./Lib/__phello__/ham/__init__.py Python/frozen_modules/__phello__.ham.h
+freeze __phello__.ham.eggs ./Lib/__phello__/ham/eggs.py Python/frozen_modules/__phello__.ham.eggs.h
+freeze __phello__.spam ./Lib/__phello__/spam.py Python/frozen_modules/__phello__.spam.h
+freeze frozen_only ./Tools/freeze/flag.py Python/frozen_modules/frozen_only.h
+compile Python/frozen.o Python/frozen.c "${cflags[@]}" -DPy_BUILD_CORE
+archive libpython3.13.a Modules/getbuildinfo.o Parser/token.o Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/buffer.o Parser/lexer/lexer.o Parser/lexer/state.o Parser/tokenizer/file_tokenizer.o Parser/tokenizer/readline_tokenizer.o Parser/tokenizer/string_tokenizer.o Parser/tokenizer/utf8_tokenizer.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/iterobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicodeobject.o Objects/unicodectype.o Objects/unionobject.o Objects/weakrefobject.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_opt.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/formatter_unicode.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/dynload_shlib.o Modules/config.o Modules/main.o Modules/gcmodule.o Modules/arraymodule.o Modules/_asynciomodule.o Modules/_bisectmodule.o Modules/_contextvarsmodule.o Modules/_csv.o Modules/_heapqmodule.o Modules/_json.o Modules/_lsprof.o Modules/rotatingtree.o Modules/_opcode.o Modules/_pickle.o Modules/_queuemodule.o Modules/_randommodule.o Modules/_struct.o Modules/_interpretersmodule.o Modules/_interpchannelsmodule.o Modules/_interpqueuesmodule.o Modules/_zoneinfo.o Modules/mathmodule.o Modules/cmathmodule.o Modules/_statisticsmodule.o Modules/_datetimemodule.o Modules/_decimal/_decimal.o Modules/binascii.o Modules/md5module.o Modules/_hacl/Hacl_Hash_MD5.o Modules/sha1module.o Modules/_hacl/Hacl_Hash_SHA1.o Modules/sha2module.o Modules/sha3module.o Modules/_hacl/Hacl_Hash_SHA3.o Modules/_blake2/blake2module.o Modules/_blake2/blake2b_impl.o Modules/_blake2/blake2s_impl.o Modules/pyexpat.o Modules/_elementtree.o Modules/cjkcodecs/_codecs_cn.o Modules/cjkcodecs/_codecs_hk.o Modules/cjkcodecs/_codecs_iso2022.o Modules/cjkcodecs/_codecs_jp.o Modules/cjkcodecs/_codecs_kr.o Modules/cjkcodecs/_codecs_tw.o Modules/cjkcodecs/multibytecodec.o Modules/unicodedata.o Modules/fcntlmodule.o Modules/grpmodule.o Modules/mmapmodule.o Modules/_posixsubprocess.o Modules/resource.o Modules/selectmodule.o Modules/socketmodule.o Modules/syslogmodule.o Modules/termios.o Modules/_multiprocessing/posixshmem.o Modules/atexitmodule.o Modules/faulthandler.o Modules/posixmodule.o Modules/signalmodule.o Modules/_tracemalloc.o Modules/_suggestions.o Modules/_codecsmodule.o Modules/_collectionsmodule.o Modules/errnomodule.o Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o Modules/itertoolsmodule.o Modules/_sre/sre.o Modules/_sysconfig.o Modules/_threadmodule.o Modules/timemodule.o Modules/_typingmodule.o Modules/_weakref.o Modules/_abc.o Modules/_functoolsmodule.o Modules/_localemodule.o Modules/_operator.o Modules/_stat.o Modules/symtablemodule.o Modules/pwdmodule.o Modules/getpath.o Python/frozen.o
+link python Programs/python.o Modules/getbuildinfo.o Parser/token.o Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/buffer.o Parser/lexer/lexer.o Parser/lexer/state.o Parser/tokenizer/file_tokenizer.o Parser/tokenizer/readline_tokenizer.o Parser/tokenizer/string_tokenizer.o Parser/tokenizer/utf8_tokenizer.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/iterobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicodeobject.o Objects/unicodectype.o Objects/unionobject.o Objects/weakrefobject.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_opt.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/formatter_unicode.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/dynload_shlib.o Modules/config.o Modules/main.o Modules/gcmodule.o Modules/arraymodule.o Modules/_asynciomodule.o Modules/_bisectmodule.o Modules/_contextvarsmodule.o Modules/_csv.o Modules/_heapqmodule.o Modules/_json.o Modules/_lsprof.o Modules/rotatingtree.o Modules/_opcode.o Modules/_pickle.o Modules/_queuemodule.o Modules/_randommodule.o Modules/_struct.o Modules/_interpretersmodule.o Modules/_interpchannelsmodule.o Modules/_interpqueuesmodule.o Modules/_zoneinfo.o Modules/mathmodule.o Modules/cmathmodule.o Modules/_statisticsmodule.o Modules/_datetimemodule.o Modules/_decimal/_decimal.o Modules/binascii.o Modules/md5module.o Modules/_hacl/Hacl_Hash_MD5.o Modules/sha1module.o Modules/_hacl/Hacl_Hash_SHA1.o Modules/sha2module.o Modules/sha3module.o Modules/_hacl/Hacl_Hash_SHA3.o Modules/_blake2/blake2module.o Modules/_blake2/blake2b_impl.o Modules/_blake2/blake2s_impl.o Modules/pyexpat.o Modules/_elementtree.o Modules/cjkcodecs/_codecs_cn.o Modules/cjkcodecs/_codecs_hk.o Modules/cjkcodecs/_codecs_iso2022.o Modules/cjkcodecs/_codecs_jp.o Modules/cjkcodecs/_codecs_kr.o Modules/cjkcodecs/_codecs_tw.o Modules/cjkcodecs/multibytecodec.o Modules/unicodedata.o Modules/fcntlmodule.o Modules/grpmodule.o Modules/mmapmodule.o Modules/_posixsubprocess.o Modules/resource.o Modules/selectmodule.o Modules/socketmodule.o Modules/syslogmodule.o Modules/termios.o Modules/_multiprocessing/posixshmem.o Modules/atexitmodule.o Modules/faulthandler.o Modules/posixmodule.o Modules/signalmodule.o Modules/_tracemalloc.o Modules/_suggestions.o Modules/_codecsmodule.o Modules/_collectionsmodule.o Modules/errnomodule.o Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o Modules/itertoolsmodule.o Modules/_sre/sre.o Modules/_sysconfig.o Modules/_threadmodule.o Modules/timemodule.o Modules/_typingmodule.o Modules/_weakref.o Modules/_abc.o Modules/_functoolsmodule.o Modules/_localemodule.o Modules/_operator.o Modules/_stat.o Modules/symtablemodule.o Modules/pwdmodule.o Modules/getpath.o Python/frozen.o -ldl -lpthread -lm -lm -lm -lm -lm Modules/_decimal/libmpdec/libmpdec.a Modules/_hacl/libHacl_Hash_SHA2.a -lm Modules/expat/libexpat.a -lm

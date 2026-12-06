@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["initfs", "initfs/tools"]
+
+[workspace.dependencies]
+anyhow = "1"
+clap = "4"
+log = "0.4"
+plain = "0.2.3"
+
+[workspace.lints.rust]
+
+[workspace.lints.clippy]

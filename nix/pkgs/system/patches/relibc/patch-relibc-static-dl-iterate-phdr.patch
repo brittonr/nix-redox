@@ -1,0 +1,83 @@
+--- a/src/header/link/mod.rs
++++ b/src/header/link/mod.rs
+@@ -25,11 +25,11 @@
+     data: *mut c_void,
+ ) -> c_int {
+     let Some(tcb) = (unsafe { Tcb::current() }) else {
+-        return 0;
++        return unsafe { static_dl_iterate_phdr(callback, data) };
+     };
+ 
+     if tcb.linker_ptr.is_null() {
+-        return 0;
++        return unsafe { static_dl_iterate_phdr(callback, data) };
+     }
+ 
+     unsafe {
+@@ -37,3 +37,39 @@
+         linker.dl_iterate_phdr(callback, data)
+     }
+ }
++
++/// A statically linked program has no dynamic linker: report the executable
++/// itself from the program headers the kernel passed, as musl does, so
++/// unwinders (libunwind, libgcc) find its PT_GNU_EH_FRAME.
++unsafe fn static_dl_iterate_phdr(callback: dl_iterate_phdr_callback, data: *mut c_void) -> c_int {
++    use object::{NativeEndian, read::elf::ProgramHeader as _};
++
++    let Some(cb) = callback else {
++        return 0;
++    };
++    let (phdr, phnum) = unsafe { (crate::ld_so::STATIC_PHDR, crate::ld_so::STATIC_PHNUM) };
++    if phdr == 0 {
++        return 0;
++    }
++    let phdrs = phdr as *const ProgramHeader;
++    // A static PIE is loaded at the address its PT_PHDR entry is relocated by.
++    let mut base = 0;
++    for i in 0..phnum {
++        let ph = unsafe { &*phdrs.add(i) };
++        if ph.p_type(NativeEndian) == object::elf::PT_PHDR {
++            let vaddr: u64 = ph.p_vaddr(NativeEndian).into();
++            base = phdr.wrapping_sub(vaddr as usize);
++        }
++    }
++    let mut info = dl_phdr_info {
++        dlpi_addr: base,
++        dlpi_name: c"".as_ptr(),
++        dlpi_phdr: phdrs,
++        dlpi_phnum: phnum as u16,
++        dlpi_adds: 1,
++        dlpi_subs: 0,
++        dlpi_tls_modid: 0,
++        dlpi_tls_data: core::ptr::null(),
++    };
++    unsafe { cb(&raw mut info, core::mem::size_of::<dl_phdr_info>(), data) }
++}
+--- a/src/ld_so/mod.rs
++++ b/src/ld_so/mod.rs
+@@ -27,6 +27,11 @@
+ pub mod start;
+ pub mod tcb;
+ 
++/// The executable's program headers (AT_PHDR, AT_PHNUM) in a statically linked
++/// program, which has no dynamic linker to report them to dl_iterate_phdr.
++pub static mut STATIC_PHDR: usize = 0;
++pub static mut STATIC_PHNUM: usize = 0;
++
+ static mut STATIC_TCB_MASTER: Master = Master {
+     ptr: ptr::null_mut(),
+     image_size: 0,
+@@ -66,6 +71,12 @@
+     let phdr = phdr_opt.expect("failed to find AT_PHDR");
+     let phent = phent_opt.expect("failed to find AT_PHENT");
+     let phnum = phnum_opt.expect("failed to find AT_PHNUM");
++    if phent == SIZEOF_PHDR64 || phent == SIZEOF_PHDR32 {
++        unsafe {
++            STATIC_PHDR = phdr;
++            STATIC_PHNUM = phnum;
++        }
++    }
+ 
+     for i in 0..phnum {
+         let ph_addr = phdr + phent * i;

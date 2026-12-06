@@ -29,6 +29,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: "Check flake locks are portable"
+        run: |
+          python3 scripts/test-check-flake-lock.py
+          git ls-files -z -- flake.lock ':(glob)**/flake.lock' |
+            xargs -0 python3 scripts/check-flake-lock.py
+
       - uses: cachix/install-nix-action@v30
         with:
           nix_path: nixpkgs=channel:nixos-unstable
@@ -198,7 +204,8 @@ jobs:
           nix build --no-link \
             .#checks.x86_64-linux.cookbook-build \
             .#checks.x86_64-linux.redoxfs-build \
-            .#checks.x86_64-linux.installer-build
+            .#checks.x86_64-linux.installer-build \
+            .#checks.x86_64-linux.self-hosting-proof-capture
 
       - name: "DevShell validation"
         run: |
@@ -230,7 +237,8 @@ jobs:
             .#checks.x86_64-linux.relibc-build \
             .#checks.x86_64-linux.kernel-build \
             .#checks.x86_64-linux.bootloader-build \
-            .#checks.x86_64-linux.base-build
+            .#checks.x86_64-linux.base-build \
+            .#checks.x86_64-linux.unwind-stub-archives
 
       - name: "Build userspace"
         run: |

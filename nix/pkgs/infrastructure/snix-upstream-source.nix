@@ -16,16 +16,21 @@
 #   glue/src/fetchurl.rs — make fetchurl_derivation_to_fetch and Error public
 #
 # Upstream pin: 34604636d7 (2026-03-26) — canon branch
+#
+# The Redox guest prepares the same tree itself: native-sources/
+# snix-upstream.patch is the diff from the pristine crates to this output
+# (minus the snix/ symlinks and descriptor sets). The snix-source-agreement
+# check fails when the two drift; regenerate the patch after changing a
+# transform here.
 
 { pkgs }:
 
 let
-  # The GitHub mirror of git.snix.dev serves the same commit, and the fixed
-  # hash pins identical contents; a future pin must also exist on the mirror.
+  # Shared with the guest's pins.json (native-sources/snix-pin.nix).
+  pin = import ./native-sources/snix-pin.nix;
   snixSrc = pkgs.fetchgit {
-    url = "https://github.com/anthropics/snix.git";
-    rev = "34604636d7e3adbad6f7f909c98bb493f26855f9";
-    hash = "sha256-of/rQYKmysPEqO2Snx199VcZjey+5YxJZD3QgLQanN4=";
+    inherit (pin) url rev;
+    hash = pin.narHash;
   };
 
   crates = [
@@ -42,7 +47,7 @@ let
   ];
 
 in
-pkgs.runCommand "snix-upstream-source" { } ''
+pkgs.runCommand "snix-upstream-source" { passthru.src = snixSrc; } ''
   mkdir -p $out/cli
 
   ${builtins.concatStringsSep "\n" (map (crate: ''
@@ -277,6 +282,24 @@ for path, reps in source_replacements.items():
     path.write_text(text)
 PY
 
+  # The rewritten build scripts decode the pregenerated descriptor sets and
+  # generate Rust modules with pure Rust; prost must therefore be available to
+  # the build scripts as well as the runtime.
+  SNIX_UPSTREAM_OUT="$out" ${pkgs.python3}/bin/python3 - <<'PY'
+import os
+from pathlib import Path
+
+out = Path(os.environ["SNIX_UPSTREAM_OUT"])
+for crate in ("castore", "store", "build"):
+    path = out / crate / "Cargo.toml"
+    text = path.read_text()
+    old = "[build-dependencies]\nprost-build.workspace = true\n"
+    new = "[build-dependencies]\nprost-build.workspace = true\nprost.workspace = true\n"
+    if old not in text:
+        raise SystemExit(f"expected build-dependency block not found in {path}")
+    path.write_text(text.replace(old, new, 1))
+PY
+
   # NOTE: tonic tls-aws-lc → tls-ring override.
   # As of 2207a07, store/Cargo.toml uses `tonic.workspace = true` (no inline
   # features). The tls backend is controlled by the workspace [dependencies]
@@ -393,6 +416,7 @@ PY
     snix/build/protos/rpc_build.proto
 
   cat > $out/castore/build.rs <<'EOF'
+  use prost::Message;
   use std::{fs, io::Result, path::PathBuf};
 
   const DESCRIPTOR_SET: &str = "snix.castore.v1.bin";
@@ -431,15 +455,12 @@ PY
           return Ok(false);
       }
 
-      let empty: &[&str] = &[];
-      configured_builder()
-          .file_descriptor_set_path(&descriptor_path)
-          .skip_protoc_run()
-          .compile_protos(empty, empty)?;
-
+      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
+      let mut builder = configured_builder();
       if let Some(output_path) = descriptor_output_path() {
-          let _ = fs::copy(&descriptor_path, output_path)?;
+          builder = builder.file_descriptor_set_path(output_path);
       }
+      builder.compile_fds(fds)?;
 
       Ok(true)
   }
@@ -475,6 +496,7 @@ PY
 EOF
 
   cat > $out/store/build.rs <<'EOF'
+  use prost::Message;
   use std::{fs, io::Result, path::PathBuf};
 
   const DESCRIPTOR_SET: &str = "snix.store.v1.bin";
@@ -513,15 +535,12 @@ EOF
           return Ok(false);
       }
 
-      let empty: &[&str] = &[];
-      configured_builder()
-          .file_descriptor_set_path(&descriptor_path)
-          .skip_protoc_run()
-          .compile_protos(empty, empty)?;
-
+      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
+      let mut builder = configured_builder();
       if let Some(output_path) = descriptor_output_path() {
-          let _ = fs::copy(&descriptor_path, output_path)?;
+          builder = builder.file_descriptor_set_path(output_path);
       }
+      builder.compile_fds(fds)?;
 
       Ok(true)
   }
@@ -556,6 +575,7 @@ EOF
 EOF
 
   cat > $out/build/build.rs <<'EOF'
+  use prost::Message;
   use std::{fs, io::Result, path::PathBuf};
 
   const DESCRIPTOR_SET: &str = "snix.build.v1.bin";
@@ -594,15 +614,12 @@ EOF
           return Ok(false);
       }
 
-      let empty: &[&str] = &[];
-      configured_builder()
-          .file_descriptor_set_path(&descriptor_path)
-          .skip_protoc_run()
-          .compile_protos(empty, empty)?;
-
+      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
+      let mut builder = configured_builder();
       if let Some(output_path) = descriptor_output_path() {
-          let _ = fs::copy(&descriptor_path, output_path)?;
+          builder = builder.file_descriptor_set_path(output_path);
       }
+      builder.compile_fds(fds)?;
 
       Ok(true)
   }

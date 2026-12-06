@@ -9,6 +9,64 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use nix_compat::nar::reader;
+use sha2::{Digest, Sha256, Sha512};
+
+pub(crate) enum NarHashMode {
+    Sha256,
+    Sha256AndSha512,
+}
+
+pub(crate) struct NarDigests {
+    pub sha256: sha2::digest::Output<Sha256>,
+    pub sha512: Option<sha2::digest::Output<Sha512>>,
+    pub size: u64,
+}
+
+/// A NAR sink that retains digests and size, not archive bytes.
+pub(crate) struct NarHashWriter {
+    sha256: Sha256,
+    sha512: Option<Sha512>,
+    size: u64,
+}
+
+impl NarHashWriter {
+    pub(crate) fn new(mode: NarHashMode) -> Self {
+        Self {
+            sha256: Sha256::new(),
+            sha512: match mode {
+                NarHashMode::Sha256 => None,
+                NarHashMode::Sha256AndSha512 => Some(Sha512::new()),
+            },
+            size: 0,
+        }
+    }
+
+    pub(crate) fn finish(self) -> NarDigests {
+        NarDigests {
+            sha256: self.sha256.finalize(),
+            sha512: self.sha512.map(Digest::finalize),
+            size: self.size,
+        }
+    }
+}
+
+impl Write for NarHashWriter {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.size = self
+            .size
+            .checked_add(bytes.len() as u64)
+            .ok_or_else(|| io::Error::other("NAR size exceeds u64"))?;
+        self.sha256.update(bytes);
+        if let Some(hash) = &mut self.sha512 {
+            hash.update(bytes);
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
 
 /// A file tree manifest entry collected during NAR extraction.
 ///

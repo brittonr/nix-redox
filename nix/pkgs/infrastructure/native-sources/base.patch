@@ -1,0 +1,4448 @@
+Redox base for the native system, applied to the pinned base-src after
+`prepare` places the pinned relibc, redox-log, orbclient and redox-scheme
+checkouts at the tree root. It reproduces the host's base-src-patched
+(nix/pkgs/system/base.nix on redox-env.nix's patchedSources.base) except that
+those dependencies are paths inside the tree instead of store paths; the
+Cargo.lock edit is cargo's own resolution of the result. Regenerate it from a
+fresh base-src-patched when either changes; the base-source-agreement check
+fails until then.
+
+Cargo.toml: redox-ioctl, redox-log, orbclient and redox-scheme are path
+dependencies on the flake.lock revisions; the checkouts are excluded from the
+workspace so redox-ioctl inherits relibc's workspace keys, as on the host.
+Adds the igcd and virtio-fsd members. bootstrap/Cargo.toml: redox-rt likewise.
+
+From redox-env.nix: Cloud Hypervisor support (patches/base/0001-*) and xhcid's
+drivers.toml naming class drivers by their initfs paths.
+From base.nix: smolnetd signals readiness after netcfg is registered; vesad
+page-aligned GraphicScreen; xhcid spawns class drivers with inherited stdin,
+reads initfs and rootfs xhcid.d and finds drivers in /bin or /usr/lib/drivers;
+inputd retries producer opens and sets up logging inside the daemon callback;
+usbhidd survives transfer errors; virtio-netd wakes on IRQs; ihdad always uses
+the Immediate Command Interface; randd reads from the scheme root;
+driver-network serves a diag file; procmgr forwards ptrace opens; igcd
+(nix/pkgs/system/igcd) and virtio-fsd (nix/pkgs/system/virtio-fsd) drivers.
+
+diff -ruN a/Cargo.lock b/Cargo.lock
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1170,6 +1170,21 @@
+ ]
+ 
+ [[package]]
++name = "igcd"
++version = "0.1.0"
++dependencies = [
++ "bitflags 2.13.1",
++ "common",
++ "daemon",
++ "driver-network",
++ "libredox",
++ "log",
++ "pcid",
++ "redox_event",
++ "redox_syscall 0.9.5",
++]
++
++[[package]]
+ name = "ihdad"
+ version = "0.1.0"
+ dependencies = [
+@@ -1604,7 +1619,6 @@
+ [[package]]
+ name = "orbclient"
+ version = "0.4.7"
+-source = "git+https://gitlab.redox-os.org/redox-os/orbclient.git#e9573da7e4cce13898094aba9923f69547461c19"
+ dependencies = [
+  "libc",
+  "libredox",
+@@ -2036,7 +2050,6 @@
+ [[package]]
+ name = "redox-ioctl"
+ version = "0.1.0"
+-source = "git+https://gitlab.redox-os.org/redox-os/relibc.git#82a552657ca3cb6d1852016e81c89aa25812d186"
+ dependencies = [
+  "drm-sys",
+  "redox_syscall 0.9.5",
+@@ -2045,7 +2058,6 @@
+ [[package]]
+ name = "redox-log"
+ version = "0.1.5"
+-source = "git+https://gitlab.redox-os.org/redox-os/redox-log.git#ac8cbc40a281879f1fee77483342edcc4de89983"
+ dependencies = [
+  "chrono",
+  "log",
+@@ -2073,7 +2085,6 @@
+ [[package]]
+ name = "redox-scheme"
+ version = "0.13.0"
+-source = "git+https://gitlab.redox-os.org/redox-os/redox-scheme.git#3514d5696fb8cbbe7d517d37d3074d7cd5cfdded"
+ dependencies = [
+  "libredox",
+  "redox_syscall 0.9.5",
+@@ -2829,6 +2840,25 @@
+ ]
+ 
+ [[package]]
++name = "virtio-fsd"
++version = "0.1.0"
++dependencies = [
++ "anyhow",
++ "common",
++ "daemon",
++ "futures",
++ "libredox",
++ "log",
++ "pcid",
++ "redox-scheme",
++ "redox_event",
++ "redox_syscall 0.9.5",
++ "static_assertions",
++ "thiserror 1.0.69",
++ "virtio-core",
++]
++
++[[package]]
+ name = "virtio-gpud"
+ version = "0.1.0"
+ dependencies = [
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -50,6 +50,7 @@
+ 
+     "drivers/net/driver-network",
+     "drivers/net/e1000d",
++    "drivers/net/igcd",
+     "drivers/net/ixgbed",
+     "drivers/net/rtl8139d",
+     "drivers/net/rtl8168d",
+@@ -66,6 +67,7 @@
+     "drivers/storage/nvmed",
+     "drivers/storage/usbscsid",
+     "drivers/storage/virtio-blkd",
++    "drivers/storage/virtio-fsd",
+ 
+     "drivers/usb/xhcid",
+     "drivers/usb/usbctl",
+@@ -73,7 +75,7 @@
+ ]
+ 
+ # Bootstrap needs it's own profile configuration
+-exclude = ["bootstrap"]
++exclude = ["bootstrap", "orbclient", "redox-log", "redox-scheme", "relibc"]
+ 
+ # Low-level Redox OS crates should be kept in sync using workspace dependencies
+ # Remember to also update bootstrap dependencies, those are not in the workspace
+@@ -91,16 +93,16 @@
+ libc = "0.2.181"
+ log = "0.4"
+ libredox = "0.2.0"
+-orbclient = { git = "https://gitlab.redox-os.org/redox-os/orbclient.git" }
++orbclient = { path = "orbclient" }
+ psf-rs = "2.2.0"
+ parking_lot = "0.12"
+ pico-args = "0.5"
+ plain = "0.2.3"
+ redox_event = "0.5.0"
+-redox-ioctl = { git = "https://gitlab.redox-os.org/redox-os/relibc.git" }
+-redox-log = { git = "https://gitlab.redox-os.org/redox-os/redox-log.git" }
++redox-ioctl = { path = "relibc/redox-ioctl" }
++redox-log = { path = "redox-log" }
+ # redox-scheme = { version = "0.13.0", default-features = false }
+-redox-scheme = { git = "https://gitlab.redox-os.org/redox-os/redox-scheme.git", default-features = false }
++redox-scheme = { path = "redox-scheme", default-features = false }
+ redox_syscall = { version = "0.9.5",  features = ["std"] }
+ redox-rings = { git = "https://gitlab.redox-os.org/redox-os/redox-rings.git", features = ["userspace", "sync"] }
+ redox_termios = "0.1.4"
+diff -ruN a/bootstrap/Cargo.toml b/bootstrap/Cargo.toml
+--- a/bootstrap/Cargo.toml
++++ b/bootstrap/Cargo.toml
+@@ -23,7 +23,7 @@
+ arrayvec = { version = "0.7.6", default-features = false }
+ 
+ [target.'cfg(target_os = "redox")'.dependencies]
+-redox-rt = { git = "https://gitlab.redox-os.org/redox-os/relibc.git", default-features = false }
++redox-rt = { path = "../relibc/redox-rt", default-features = false }
+ #redox-rt = { path = "../../../relibc/source/redox-rt", default-features = false }
+ 
+ [lints.clippy]
+diff -ruN a/bootstrap/src/procmgr.rs b/bootstrap/src/procmgr.rs
+--- a/bootstrap/src/procmgr.rs
++++ b/bootstrap/src/procmgr.rs
+@@ -875,7 +875,27 @@
+                             flags: NewFdFlags::empty(),
+                         })
+                     }
+-                    _ => Err(Error::new(ENOENT)),
++                    _ => {
++                        // Forward PID/operation paths to the kernel proc scheme.
++                        if let Some((pid, operation)) = path.split_once('/') {
++                            if let Ok(pid) = pid.parse::<usize>() {
++                                if !matches!(operation, "trace" | "mem" | "regs/int" | "regs/float") {
++                                    return Err(Error::new(ENOENT));
++                                }
++                                if ctx.uid != 0 {
++                                    return Err(Error::new(EACCES));
++                                }
++                                let proc_rc = self.processes.get(&ProcessId(pid))
++                                    .ok_or(Error::new(ESRCH))?;
++                                let process = proc_rc.borrow();
++                                let thread = process.threads.first().ok_or(Error::new(ESRCH))?;
++                                let thread = thread.borrow();
++                                let fd = thread.fd.dup(operation.as_bytes())?.take();
++                                return Ok(OpenResult::OtherScheme { fd });
++                            }
++                        }
++                        Err(Error::new(ENOENT))
++                    }
+                 }
+             }
+             Handle::Proc(pid) => {
+diff -ruN a/drivers/audio/ihdad/src/hda/device.rs b/drivers/audio/ihdad/src/hda/device.rs
+--- a/drivers/audio/ihdad/src/hda/device.rs
++++ b/drivers/audio/ihdad/src/hda/device.rs
+@@ -219,7 +219,7 @@
+         self.reset_controller()?;
+ 
+         let use_immediate_command_interface = match self.vend_prod {
+-            0x8086_2668 => false,
++            0x8086_2668 => true,
+             _ => true,
+         };
+ 
+diff -ruN a/drivers/graphics/vesad/src/scheme.rs b/drivers/graphics/vesad/src/scheme.rs
+--- a/drivers/graphics/vesad/src/scheme.rs
++++ b/drivers/graphics/vesad/src/scheme.rs
+@@ -1,6 +1,6 @@
+ use std::alloc::{self, Layout};
+ use std::convert::TryInto;
+-use std::ptr::{self, NonNull};
++use std::ptr;
+ 
+ use driver_graphics::kms::connector::{KmsConnectorDriver, KmsConnectorStatus};
+ use driver_graphics::kms::crtc::{KmsCrtc, KmsCrtcState};
+@@ -96,7 +96,7 @@
+     }
+ 
+     fn map_dumb_buffer(&mut self, framebuffer: &Self::Buffer) -> *mut u8 {
+-        framebuffer.ptr.as_ptr().cast::<u8>()
++        framebuffer.ptr as *mut u8
+     }
+ 
+     fn create_framebuffer(&mut self, _buffer: &Self::Buffer) -> Self::Framebuffer {
+@@ -220,34 +220,51 @@
+ pub struct GraphicScreen {
+     width: usize,
+     height: usize,
+-    ptr: NonNull<[u32]>,
++    // Aligned pointer to framebuffer data (page-aligned for kernel mmap)
++    ptr: *mut u32,
++    // Original allocation pointer (for deallocation)
++    alloc_ptr: *mut u8,
++    // Number of pixels
++    len: usize,
++    // Layout for deallocation
++    alloc_layout: Layout,
+ }
+ 
+ impl GraphicScreen {
+     fn new(width: usize, height: usize) -> GraphicScreen {
+         let len = width * height;
+-        let layout = Self::layout(len);
+-        let ptr = unsafe { alloc::alloc_zeroed(layout) };
+-        let ptr = ptr::slice_from_raw_parts_mut(ptr.cast(), len);
+-        let ptr = NonNull::new(ptr).unwrap_or_else(|| alloc::handle_alloc_error(layout));
+-
+-        GraphicScreen { width, height, ptr }
+-    }
++        let byte_size = len * std::mem::size_of::<u32>();
++
++        // Over-allocate by PAGE_SIZE to guarantee we can find a page-aligned address
++        // within the allocation. This is necessary because the kernel fmap validation
++        // requires page-aligned base addresses.
++        let alloc_size = byte_size + PAGE_SIZE;
++        let alloc_layout = Layout::from_size_align(alloc_size, std::mem::align_of::<u32>())
++            .expect("Failed to create layout");
++
++        let alloc_ptr = unsafe { alloc::alloc_zeroed(alloc_layout) };
++        if alloc_ptr.is_null() {
++            alloc::handle_alloc_error(alloc_layout);
++        }
++
++        // Align the pointer up to the next page boundary
++        let alloc_addr = alloc_ptr as usize;
++        let aligned_addr = (alloc_addr + PAGE_SIZE - 1) & !(PAGE_SIZE - 1);
++        let ptr = aligned_addr as *mut u32;
++
++        eprintln!(
++            "GraphicScreen: alloc_addr={:#x}, aligned_addr={:#x}, page_aligned={}",
++            alloc_addr, aligned_addr, aligned_addr % PAGE_SIZE == 0
++        );
+ 
+-    #[inline]
+-    fn layout(len: usize) -> Layout {
+-        // optimizes to an integer mul
+-        Layout::array::<u32>(len)
+-            .unwrap()
+-            .align_to(PAGE_SIZE)
+-            .unwrap()
++        GraphicScreen { width, height, ptr, alloc_ptr, len, alloc_layout }
+     }
+ }
+ 
+ impl Drop for GraphicScreen {
+     fn drop(&mut self) {
+-        let layout = Self::layout(self.ptr.len());
+-        unsafe { alloc::dealloc(self.ptr.as_ptr().cast(), layout) };
++        // Deallocate using the original allocation pointer, not the aligned one
++        unsafe { alloc::dealloc(self.alloc_ptr, self.alloc_layout) };
+     }
+ }
+ 
+@@ -271,7 +288,7 @@
+         let w: usize = sync_rect.width.try_into().unwrap();
+         let h: usize = sync_rect.height.try_into().unwrap();
+ 
+-        let offscreen_ptr = self.ptr.as_ptr() as *mut u32;
++        let offscreen_ptr = self.ptr;
+         let onscreen_ptr = framebuffer.onscreen as *mut u32; // FIXME use as_mut_ptr once stable
+ 
+         for row in start_y..start_y + h {
+diff -ruN a/drivers/input/usbhidd/src/main.rs b/drivers/input/usbhidd/src/main.rs
+--- a/drivers/input/usbhidd/src/main.rs
++++ b/drivers/input/usbhidd/src/main.rs
+@@ -133,6 +133,11 @@
+             0xE6 => orbclient::K_ALT_GR,
+             0xE7 => orbclient::K_RIGHT_SUPER,
+             // reserved values
++            0x00 => {
++                // Reserved (No Event) - normal for empty key slots in boot protocol.
++                // The ReportHandler generates this for zero-valued array entries.
++                return;
++            }
+             _ => {
+                 log::warn!("unknown usage_page {:#x} usage {:#x}", usage_page, usage);
+                 return;
+@@ -318,6 +323,15 @@
+         })
+         .context("Failed to configure endpoints")?;
+ 
++    // Skip non-keyboard interfaces to avoid blocking xhcid's single-threaded
++    // scheme loop. Mouse/pointer transfer_read calls block forever with no data.
++    // protocol: 0=none/generic, 1=keyboard, 2=mouse
++    eprintln!("usbhidd[{}]: interface class={} subclass={} protocol={}", interface_num, if_desc.class, if_desc.sub_class, if_desc.protocol);
++    if if_desc.protocol == 2 {
++        eprintln!("usbhidd[{}]: skipping mouse interface", interface_num);
++        return Ok(());
++    }
++
+     //TODO: do we need to set protocol to report? It fails for mice.
+ 
+     //TODO: dynamically create good values, fix xhcid so it does not block on each request
+@@ -371,7 +385,9 @@
+         }
+     }
+ 
++    eprintln!("usbhidd[{}]: opening input socket...", interface_num);
+     let mut display = ProducerHandle::new().context("Failed to open input socket")?;
++    eprintln!("usbhidd[{}]: input socket OK", interface_num);
+ 
+     // Set LEDs on xbox 360 controller
+     //TODO: set based on controller ID
+@@ -404,13 +420,18 @@
+         }
+     }
+ 
++    eprintln!("usbhidd[{}]: opening endpoint...", interface_num);
++    let mut reopen_ep: u8 = 0;
+     let mut endpoint_opt = match endp_int_in_opt {
+-        Some((endp_num, _endp_desc)) => match handle.open_endpoint(endp_num as u8) {
++        Some((endp_num, _endp_desc)) => {
++            reopen_ep = endp_num as u8;
++            match handle.open_endpoint(endp_num as u8) {
+             Ok(ok) => Some(ok),
+             Err(err) => {
+                 log::warn!("failed to open endpoint {endp_num}: {err}");
+                 None
+             }
++        }
+         },
+         None => None,
+     };
+@@ -424,6 +445,10 @@
+     let mut last_mouse_pos = (0, 0);
+     let mut last_buttons = [false, false, false];
+     let mut gamepad_state = HashMap::new();
++    eprintln!("usbhidd[{}]: entering main loop, endpoint={}", interface_num,
++        if endpoint_opt.is_some() { "interrupt" } else { "control" });
++    let mut transfer_errors: u32 = 0;
++    let mut transfer_count: u64 = 0;
+     loop {
+         //TODO: get frequency from device
+         //TODO: use sleeps when accuracy is better: thread::sleep(time::Duration::from_millis(10));
+@@ -432,22 +457,70 @@
+             thread::yield_now();
+         }
+ 
+-        if let Some(endpoint) = &mut endpoint_opt {
++        let transfer_result = if let Some(endpoint) = &mut endpoint_opt {
+             // interrupt transfer
+-            endpoint
+-                .transfer_read(&mut report_buffer)
+-                .context("failed to get report")?;
++            endpoint.transfer_read(&mut report_buffer)
+         } else {
+-            // control transfer
+-            reqs::get_report(
++            // control transfer - wrap in compatible Result type
++            match reqs::get_report(
+                 &handle,
+                 report_ty,
+                 report_id,
+                 //TODO: should this be an index into interface_descs?
+                 interface_num as u16,
+                 &mut report_buffer,
+-            )
+-            .context("failed to get report")?;
++            ) {
++                Ok(()) => Ok(xhcid_interface::PortTransferStatus::default()),
++                Err(e) => Err(e),
++            }
++        };
++
++        match transfer_result {
++            Ok(status) => {
++                transfer_count += 1;
++                if transfer_count <= 3 {
++                    eprintln!("usbhidd[{}]: transfer #{} OK ({:?})", interface_num, transfer_count, status.kind);
++                }
++                if transfer_errors > 0 {
++                    eprintln!("usbhidd[{}]: transfer recovered after {} errors", interface_num, transfer_errors);
++                    transfer_errors = 0;
++                }
++                // Check for stall/error status and attempt endpoint reset
++                match status.kind {
++                    xhcid_interface::PortTransferStatusKind::Stalled => {
++                        log::warn!("endpoint stalled, attempting reset");
++                        if let Some(endpoint) = &mut endpoint_opt {
++                            let _ = endpoint.reset(false);
++                        }
++                        thread::sleep(time::Duration::from_millis(50));
++                        continue;
++                    }
++                    xhcid_interface::PortTransferStatusKind::Unknown => {
++                        log::warn!("unknown transfer status, retrying");
++                        thread::sleep(time::Duration::from_millis(10));
++                        continue;
++                    }
++                    _ => {
++                        // Intel N100 xHCI workaround: reopen endpoint after each
++                        // successful transfer. The xHC stops polling after ~3 transfers.
++                        if reopen_ep > 0 {
++                            drop(endpoint_opt.take());
++                            endpoint_opt = handle.open_endpoint(reopen_ep).ok();
++                        }
++                    }
++                }
++            }
++            Err(err) => {
++                transfer_errors += 1;
++                if transfer_errors <= 3 || transfer_errors % 100 == 0 {
++                    log::warn!("transfer_read error #{}: {}", transfer_errors, err);
++                }
++                // Back off: short sleep then retry
++                thread::sleep(time::Duration::from_millis(
++                    if transfer_errors < 10 { 50 } else { 200 }
++                ));
++                continue;
++            }
+         }
+ 
+         let mut mouse_pos = last_mouse_pos;
+diff -ruN a/drivers/inputd/src/lib.rs b/drivers/inputd/src/lib.rs
+--- a/drivers/inputd/src/lib.rs
++++ b/drivers/inputd/src/lib.rs
+@@ -180,7 +180,32 @@
+ 
+ impl ProducerHandle {
+     pub fn new() -> io::Result<Self> {
+-        File::open("/scheme/input/producer").map(ProducerHandle)
++        Self::new_with_retry(30, 500)
++    }
++
++    pub fn new_with_retry(max_attempts: u32, interval_ms: u64) -> io::Result<Self> {
++        // Retry opening input:producer with backoff.
++        // On Redox, opening a non-existent scheme returns ENODEV immediately
++        // (no blocking), so we need an explicit retry loop to wait for inputd
++        // to register the input: scheme.
++        let mut last_err = None;
++        for attempt in 0..max_attempts {
++            match File::open("/scheme/input/producer") {
++                Ok(f) => return Ok(ProducerHandle(f)),
++                Err(e) => {
++                    if attempt == 0 {
++                        eprintln!("usbhidd: input: scheme not ready, retrying for {}s...",
++                            (max_attempts as u64 * interval_ms) / 1000);
++                    }
++                    last_err = Some(e);
++                    std::thread::sleep(std::time::Duration::from_millis(interval_ms));
++                }
++            }
++        }
++        Err(last_err.unwrap_or_else(|| io::Error::new(
++            io::ErrorKind::NotFound,
++            "input scheme not available after retries",
++        )))
+     }
+ 
+     pub fn write_event(&mut self, event: orbclient::Event) -> io::Result<()> {
+diff -ruN a/drivers/inputd/src/main.rs b/drivers/inputd/src/main.rs
+--- a/drivers/inputd/src/main.rs
++++ b/drivers/inputd/src/main.rs
+@@ -601,6 +601,14 @@
+ }
+ 
+ fn daemon(daemon: daemon::SchemeDaemon) -> anyhow::Result<()> {
++    common::setup_logging(
++        "input",
++        "inputd",
++        "inputd",
++        common::output_level(),
++        common::file_level(),
++    );
++
+     // Create the ":input" scheme.
+     let socket_file = Socket::create()?;
+     let mut scheme = InputScheme::new(&socket_file);
+@@ -718,14 +726,6 @@
+             _ => panic!("inputd: invalid argument: {}", val),
+         }
+     } else {
+-        common::setup_logging(
+-            "input",
+-            "inputd",
+-            "inputd",
+-            common::output_level(),
+-            common::file_level(),
+-        );
+-
+         daemon::SchemeDaemon::new(daemon_runner);
+     }
+ }
+diff -ruN a/drivers/net/driver-network/src/lib.rs b/drivers/net/driver-network/src/lib.rs
+--- a/drivers/net/driver-network/src/lib.rs
++++ b/drivers/net/driver-network/src/lib.rs
+@@ -27,6 +27,9 @@
+     // FIXME support back pressure on writes by returning EWOULDBLOCK or not
+     // returning from the write syscall until there is room.
+     fn write_packet(&mut self, buf: &[u8]) -> Result<usize>;
++
++    /// Return driver-specific diagnostics as UTF-8 text.
++    fn diagnostic_info(&mut self) -> Vec<u8> { Vec::new() }
+ }
+ 
+ pub struct NetworkScheme<T: NetworkAdapter> {
+@@ -122,6 +125,7 @@
+         SchemeRoot(SchemeRoot<T>),
+         Data(Data<T>),
+         Mac(Mac<T>),
++        Diag(Diag<T>),
+     }
+ }
+ 
+@@ -164,6 +168,10 @@
+                 NetworkResource::Data(Data(PhantomData)),
+                 NewFdFlags::empty(),
+             ),
++            "diag" => (
++                NetworkResource::Diag(Diag(PhantomData)),
++                NewFdFlags::POSITIONED,
++            ),
+             "mac" => (
+                 NetworkResource::Mac(Mac(PhantomData)),
+                 NewFdFlags::POSITIONED,
+@@ -284,3 +292,52 @@
+         Ok(())
+     }
+ }
++
++
++struct Diag<T>(PhantomData<T>);
++
++impl<T> std::fmt::Debug for Diag<T> {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_tuple("Diag").finish()
++    }
++}
++
++impl<T: NetworkAdapter> ResourceSync for Diag<T> {
++    type SchemeData = NetworkSchemeData<T>;
++    type ResourceEnum = NetworkResource<T>;
++
++    fn read(
++        &mut self,
++        scheme_data: &mut Self::SchemeData,
++        buf: &mut [u8],
++        offset: u64,
++        _fcntl_flags: u32,
++    ) -> Result<usize> {
++        let data = scheme_data.adapter.diagnostic_info();
++        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(data.len());
++        let remaining = &data[start..];
++        let count = cmp::min(buf.len(), remaining.len());
++        buf[..count].copy_from_slice(&remaining[..count]);
++        Ok(count)
++    }
++
++    fn write(
++        &mut self,
++        _scheme_data: &mut Self::SchemeData,
++        _buf: &[u8],
++        _offset: u64,
++        _fcntl_flags: u32,
++    ) -> Result<usize> {
++        Err(Error::new(EINVAL))
++    }
++
++    fn fpath(&mut self, _scheme_data: &mut Self::SchemeData, w: &mut FpathWriter) -> Result<()> {
++        w.push_str("diag");
++        Ok(())
++    }
++
++    fn fstat(&mut self, _scheme_data: &mut Self::SchemeData, stat: &mut Stat) -> Result<()> {
++        stat.st_mode = MODE_FILE | 0o400;
++        Ok(())
++    }
++}
+diff -ruN a/drivers/net/igcd/Cargo.toml b/drivers/net/igcd/Cargo.toml
+--- a/drivers/net/igcd/Cargo.toml
++++ b/drivers/net/igcd/Cargo.toml
+@@ -0,0 +1,20 @@
++      [package]
++      name = "igcd"
++      description = "Intel I225/I226 2.5GbE network driver"
++      version = "0.1.0"
++      edition = "2021"
++
++      [dependencies]
++      bitflags.workspace = true
++      log.workspace = true
++      libredox.workspace = true
++      redox_event.workspace = true
++      redox_syscall.workspace = true
++
++      common = { path = "../../common" }
++      daemon = { path = "../../../daemon" }
++      driver-network = { path = "../driver-network" }
++      pcid = { path = "../../pcid" }
++
++      [lints]
++      workspace = true
+diff -ruN a/drivers/net/igcd/config.toml b/drivers/net/igcd/config.toml
+--- a/drivers/net/igcd/config.toml
++++ b/drivers/net/igcd/config.toml
+@@ -0,0 +1,5 @@
++[[drivers]]
++name = "Intel I225/I226 2.5GbE NIC"
++class = 0x02
++ids = { 0x8086 = [0x15F2, 0x15F3, 0x125B, 0x125C, 0x125D, 0x3100] }
++command = ["igcd"]
+diff -ruN a/drivers/net/igcd/src/defines.rs b/drivers/net/igcd/src/defines.rs
+--- a/drivers/net/igcd/src/defines.rs
++++ b/drivers/net/igcd/src/defines.rs
+@@ -0,0 +1,91 @@
++// Bit definitions for Intel I225/I226 (igc family)
++// Translated from FreeBSD sys/dev/igc/igc_defines.h
++
++// --- CTRL register bits ---
++pub const CTRL_FD: u32 = 1 << 0; // Full Duplex
++pub const CTRL_LRST: u32 = 1 << 3; // Link Reset
++pub const CTRL_ASDE: u32 = 1 << 5; // Auto-Speed Detection Enable
++pub const CTRL_SLU: u32 = 1 << 6; // Set Link Up
++pub const CTRL_ILOS: u32 = 1 << 7; // Invert Loss-of-Signal
++pub const CTRL_RST: u32 = 1 << 26; // Device Reset
++pub const CTRL_VME: u32 = 1 << 30; // VLAN Mode Enable
++pub const CTRL_PHY_RST: u32 = 1 << 31; // PHY Reset
++
++// --- STATUS register bits ---
++pub const STATUS_FD: u32 = 1 << 0; // Full Duplex
++pub const STATUS_LU: u32 = 1 << 1; // Link Up
++pub const STATUS_SPEED_MASK: u32 = 0x000000C0;
++pub const STATUS_SPEED_10: u32 = 0x00000000;
++pub const STATUS_SPEED_100: u32 = 0x00000040;
++pub const STATUS_SPEED_1000: u32 = 0x00000080;
++pub const STATUS_SPEED_2500: u32 = 0x00200000; // I225/I226 specific
++
++// --- ICR / IMS / IMC interrupt bits ---
++pub const ICR_TXDW: u32 = 1 << 0; // TX Descriptor Writeback
++pub const ICR_TXQE: u32 = 1 << 1; // TX Queue Empty
++pub const ICR_LSC: u32 = 1 << 2; // Link Status Change
++pub const ICR_RXDMT0: u32 = 1 << 4; // RX Descriptor Minimum Threshold
++pub const ICR_RXT0: u32 = 1 << 7; // RX Timer Interrupt
++
++// --- RCTL register bits ---
++pub const RCTL_EN: u32 = 1 << 1; // Receiver Enable
++pub const RCTL_UPE: u32 = 1 << 3; // Unicast Promiscuous Enable
++pub const RCTL_MPE: u32 = 1 << 4; // Multicast Promiscuous Enable
++pub const RCTL_LPE: u32 = 1 << 5; // Long Packet Enable
++pub const RCTL_LBM: u32 = 3 << 6; // Loopback Mode
++pub const RCTL_BAM: u32 = 1 << 15; // Broadcast Accept Mode
++pub const RCTL_BSIZE_2048: u32 = 0 << 16; // Buffer size 2048 (default)
++pub const RCTL_BSEX: u32 = 1 << 25; // Buffer Size Extension
++pub const RCTL_SECRC: u32 = 1 << 26; // Strip Ethernet CRC
++
++// --- TCTL register bits ---
++pub const TCTL_EN: u32 = 1 << 1; // TX Enable
++pub const TCTL_PSP: u32 = 1 << 3; // Pad Short Packets
++pub const TCTL_CT_SHIFT: u32 = 4; // Collision Threshold shift
++pub const TCTL_CT_VAL: u32 = 0x0F << TCTL_CT_SHIFT; // Default CT = 15
++pub const TCTL_COLD_SHIFT: u32 = 12; // Collision Distance shift
++pub const TCTL_COLD_FD: u32 = 0x40 << TCTL_COLD_SHIFT; // Full Duplex collision distance
++
++// --- EERD (NVM Read) register bits ---
++pub const NVM_RW_REG_START: u32 = 1; // Start Read
++pub const NVM_RW_ADDR_SHIFT: u32 = 2; // Address Shift
++pub const NVM_RW_REG_DONE: u32 = 1 << 1; // Read Done
++pub const NVM_RW_REG_DATA: u32 = 16; // Data field starts at bit 16
++
++// --- SRRCTL (Split Receive Control) bits ---
++pub const SRRCTL_BSIZEPKT_SHIFT: u32 = 10;
++pub const SRRCTL_DESCTYPE_MASK: u32 = 0x0E000000;
++pub const SRRCTL_DESCTYPE_ADV_ONEBUF: u32 = 0x02000000;
++pub const SRRCTL_DROP_EN: u32 = 0x10000000;
++
++// --- RXDCTL / TXDCTL bits ---
++pub const RXDCTL_ENABLE: u32 = 1 << 25;
++pub const TXDCTL_ENABLE: u32 = 1 << 25;
++
++// --- Advanced RX descriptor status bits (writeback) ---
++pub const RXDADV_STAT_DD: u32 = 1 << 0; // Descriptor Done
++pub const RXDADV_STAT_EOP: u32 = 1 << 1; // End of Packet
++
++// --- Advanced TX descriptor command bits ---
++pub const ADVTXD_DTYP_DATA: u32 = 0x00300000; // Advanced Data Descriptor
++pub const ADVTXD_DCMD_DEXT: u32 = 0x20000000; // Descriptor Extension
++pub const ADVTXD_DCMD_RS: u32 = 0x08000000; // Report Status
++pub const ADVTXD_DCMD_IFCS: u32 = 0x02000000; // Insert FCS
++pub const ADVTXD_DCMD_EOP: u32 = 0x01000000; // End of Packet
++pub const ADVTXD_PAYLEN_SHIFT: u32 = 14; // Payload Length shift
++
++// --- Advanced TX descriptor status bits (writeback) ---
++pub const ADVTXD_STAT_DD: u32 = 1 << 0; // Descriptor Done
++
++// --- MDIC (PHY) register bits ---
++pub const MDIC_DATA_MASK: u32 = 0x0000FFFF;
++pub const MDIC_REG_SHIFT: u32 = 16;
++pub const MDIC_PHY_SHIFT: u32 = 21;
++pub const MDIC_OP_READ: u32 = 0x08000000;
++pub const MDIC_OP_WRITE: u32 = 0x04000000;
++pub const MDIC_READY: u32 = 0x10000000;
++pub const MDIC_ERROR: u32 = 0x40000000;
++
++// --- Packet buffer defaults ---
++pub const RXPBS_DEFAULT: u32 = 0x20; // 32KB RX packet buffer
++pub const TXPBS_DEFAULT: u32 = 0x14; // 20KB TX packet buffer
+diff -ruN a/drivers/net/igcd/src/desc.rs b/drivers/net/igcd/src/desc.rs
+--- a/drivers/net/igcd/src/desc.rs
++++ b/drivers/net/igcd/src/desc.rs
+@@ -0,0 +1,68 @@
++// Advanced RX and TX descriptor structures for Intel I225/I226
++// Translated from FreeBSD igc_defines.h / ixgbe-style union descriptors
++
++// ========== Advanced RX Descriptor ==========
++
++/// Advanced RX descriptor — read format (software → hardware).
++/// Software fills pkt_addr with the DMA buffer address.
++/// hdr_addr is unused for single-buffer mode (set to 0).
++#[derive(Debug, Copy, Clone)]
++#[repr(C, packed)]
++pub struct AdvRxDescRead {
++    pub pkt_addr: u64,
++    pub hdr_addr: u64,
++}
++
++/// Advanced RX descriptor — writeback format (hardware → software).
++/// Hardware fills this after receiving a packet.
++#[derive(Debug, Copy, Clone)]
++#[repr(C, packed)]
++pub struct AdvRxDescWb {
++    pub rss_hash: u32,
++    pub pkt_info: u32,
++    pub status_error: u32,
++    pub length: u16,
++    pub vlan: u16,
++}
++
++/// Advanced RX descriptor — union of read and writeback formats.
++/// Both layouts are 16 bytes. Use `read` to set up, `wb` to check results.
++#[derive(Copy, Clone)]
++#[repr(C, packed)]
++pub union AdvRxDesc {
++    pub read: AdvRxDescRead,
++    pub wb: AdvRxDescWb,
++    _align: [u64; 2],
++}
++
++// ========== Advanced TX Descriptor ==========
++
++/// Advanced TX descriptor — read format (software → hardware).
++/// Software fills buffer_addr, cmd_type_len, and olinfo_status.
++#[derive(Debug, Copy, Clone)]
++#[repr(C, packed)]
++pub struct AdvTxDescRead {
++    pub buffer_addr: u64,
++    pub cmd_type_len: u32,
++    pub olinfo_status: u32,
++}
++
++/// Advanced TX descriptor — writeback format (hardware → software).
++/// Hardware fills status after transmitting the packet.
++#[derive(Debug, Copy, Clone)]
++#[repr(C, packed)]
++pub struct AdvTxDescWb {
++    pub rsvd: u64,
++    pub nxtseq_seed: u32,
++    pub status: u32,
++}
++
++/// Advanced TX descriptor — union of read and writeback formats.
++/// Both layouts are 16 bytes.
++#[derive(Copy, Clone)]
++#[repr(C, packed)]
++pub union AdvTxDesc {
++    pub read: AdvTxDescRead,
++    pub wb: AdvTxDescWb,
++    _align: [u64; 2],
++}
+diff -ruN a/drivers/net/igcd/src/device.rs b/drivers/net/igcd/src/device.rs
+--- a/drivers/net/igcd/src/device.rs
++++ b/drivers/net/igcd/src/device.rs
+@@ -0,0 +1,479 @@
++// Intel I225/I226 (igc) 2.5GbE network driver for Redox OS
++//
++// Implements the NetworkAdapter trait from driver-network.
++// Register offsets in regs.rs, bit definitions in defines.rs,
++// descriptor formats in desc.rs, NVM access in nvm.rs.
++
++use std::convert::TryInto;
++use std::fmt::Write as FmtWrite;
++use std::{cmp, mem, slice, thread, time};
++
++use driver_network::NetworkAdapter;
++use syscall::error::Result;
++
++use common::dma::Dma;
++
++use crate::defines::*;
++use crate::desc::{AdvRxDesc, AdvTxDesc};
++use crate::hw;
++use crate::nvm;
++use crate::regs;
++
++const RING_SIZE: usize = 256;
++const BUF_SIZE: usize = 2048;
++
++pub struct Igc {
++    base: usize,
++    mac_address: [u8; 6],
++    receive_buffer: [Dma<[u8; BUF_SIZE]>; RING_SIZE],
++    receive_ring: Dma<[AdvRxDesc; RING_SIZE]>,
++    receive_index: usize,
++    transmit_buffer: [Dma<[u8; BUF_SIZE]>; RING_SIZE],
++    transmit_ring: Dma<[AdvTxDesc; RING_SIZE]>,
++    transmit_ring_free: usize,
++    transmit_index: usize,
++    transmit_clean_index: usize,
++}
++
++fn wrap_ring(index: usize, ring_size: usize) -> usize {
++    (index + 1) & (ring_size - 1)
++}
++
++fn dma_array<T, const N: usize>() -> Result<[Dma<T>; N]> {
++    Ok((0..N)
++        .map(|_| Ok(unsafe { Dma::zeroed()?.assume_init() }))
++        .collect::<Result<Vec<_>>>()?
++        .try_into()
++        .unwrap_or_else(|_| unreachable!()))
++}
++
++// === NetworkAdapter trait implementation ===
++
++impl NetworkAdapter for Igc {
++    fn mac_address(&mut self) -> [u8; 6] {
++        self.mac_address
++    }
++
++    fn diagnostic_info(&mut self) -> Vec<u8> {
++        unsafe { self.build_diag_string() }.into_bytes()
++    }
++
++    fn available_for_read(&mut self) -> usize {
++        let desc = unsafe {
++            &*(self.receive_ring.as_ptr().add(self.receive_index) as *const AdvRxDesc)
++        };
++        let status = unsafe { desc.wb.status_error };
++        if status & RXDADV_STAT_DD != 0 {
++            return unsafe { desc.wb.length } as usize;
++        }
++        0
++    }
++
++    fn read_packet(&mut self, buf: &mut [u8]) -> Result<Option<usize>> {
++        let desc = unsafe {
++            &mut *(self.receive_ring.as_ptr().add(self.receive_index) as *mut AdvRxDesc)
++        };
++        let status = unsafe { desc.wb.status_error };
++
++        if status & RXDADV_STAT_DD != 0 {
++            let pkt_len = unsafe { desc.wb.length } as usize;
++            let data = &self.receive_buffer[self.receive_index][..pkt_len];
++            let i = cmp::min(buf.len(), data.len());
++            buf[..i].copy_from_slice(&data[..i]);
++
++            // Re-arm descriptor: set pkt_addr back to the DMA buffer
++            desc.read.pkt_addr = self.receive_buffer[self.receive_index].physical() as u64;
++            desc.read.hdr_addr = 0;
++
++            // Advance RDT to recycle this descriptor
++            unsafe { hw::write_reg(self.base, regs::RDT0, self.receive_index as u32) };
++            self.receive_index = wrap_ring(self.receive_index, self.receive_ring.len());
++
++            return Ok(Some(i));
++        }
++
++        Ok(None)
++    }
++
++    fn write_packet(&mut self, buf: &[u8]) -> Result<usize> {
++        // Reclaim completed TX descriptors
++        if self.transmit_ring_free == 0 {
++            loop {
++                let desc = unsafe {
++                    &*(self.transmit_ring.as_ptr().add(self.transmit_clean_index)
++                        as *const AdvTxDesc)
++                };
++
++                if (unsafe { desc.wb.status } & ADVTXD_STAT_DD) != 0 {
++                    self.transmit_clean_index =
++                        wrap_ring(self.transmit_clean_index, self.transmit_ring.len());
++                    self.transmit_ring_free += 1;
++                } else if self.transmit_ring_free > 0 {
++                    break;
++                }
++
++                if self.transmit_ring_free >= self.transmit_ring.len() {
++                    break;
++                }
++            }
++        }
++
++        let desc = unsafe {
++            &mut *(self.transmit_ring.as_ptr().add(self.transmit_index) as *mut AdvTxDesc)
++        };
++
++        // Copy packet data to DMA buffer
++        let data = unsafe {
++            slice::from_raw_parts_mut(
++                self.transmit_buffer[self.transmit_index].as_ptr() as *mut u8,
++                cmp::min(buf.len(), self.transmit_buffer[self.transmit_index].len()),
++            )
++        };
++        let i = cmp::min(buf.len(), data.len());
++        data[..i].copy_from_slice(&buf[..i]);
++
++        // Set advanced TX descriptor fields
++        desc.read.cmd_type_len = ADVTXD_DCMD_EOP
++            | ADVTXD_DCMD_RS
++            | ADVTXD_DCMD_IFCS
++            | ADVTXD_DCMD_DEXT
++            | ADVTXD_DTYP_DATA
++            | i as u32;
++
++        desc.read.olinfo_status = (i as u32) << ADVTXD_PAYLEN_SHIFT;
++
++        self.transmit_index = wrap_ring(self.transmit_index, self.transmit_ring.len());
++        self.transmit_ring_free -= 1;
++
++        // Bump TDT to tell hardware about the new descriptor
++        unsafe { hw::write_reg(self.base, regs::TDT0, self.transmit_index as u32) };
++
++        Ok(i)
++    }
++}
++
++// === Device initialization ===
++
++impl Igc {
++    pub unsafe fn new(base: usize) -> Result<Self> {
++        #[rustfmt::skip]
++        let mut device = Igc {
++            base,
++            mac_address: [0; 6],
++            receive_buffer: dma_array()?,
++            receive_ring: Dma::zeroed()?.assume_init(),
++            receive_index: 0,
++            transmit_buffer: dma_array()?,
++            transmit_ring: Dma::zeroed()?.assume_init(),
++            transmit_ring_free: RING_SIZE,
++            transmit_index: 0,
++            transmit_clean_index: 0,
++        };
++
++        device.init();
++
++        Ok(device)
++    }
++
++    /// Check for pending interrupts. Returns true if any interrupt cause is set.
++    pub unsafe fn irq(&self) -> bool {
++        let icr = hw::read_reg(self.base, regs::ICR);
++        if icr != 0 {
++            // Log link status changes
++            if icr & ICR_LSC != 0 {
++                self.log_link_status();
++            }
++            true
++        } else {
++            false
++        }
++    }
++
++    /// Main initialization sequence.
++    unsafe fn init(&mut self) {
++        // 1. Global reset
++        self.reset();
++
++        // 2. Read MAC address (NVM with RAL/RAH fallback)
++        self.mac_address = nvm::read_mac_address(self.base);
++        log::info!(
++            "MAC: {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
++            self.mac_address[0],
++            self.mac_address[1],
++            self.mac_address[2],
++            self.mac_address[3],
++            self.mac_address[4],
++            self.mac_address[5],
++        );
++
++        // 3. Write MAC to RAL0/RAH0 (ensure hardware uses it)
++        let mac_low = u32::from(self.mac_address[0])
++            | (u32::from(self.mac_address[1]) << 8)
++            | (u32::from(self.mac_address[2]) << 16)
++            | (u32::from(self.mac_address[3]) << 24);
++        let mac_high = u32::from(self.mac_address[4])
++            | (u32::from(self.mac_address[5]) << 8)
++            | (1 << 31); // AV (Address Valid) bit
++        hw::write_reg(self.base, regs::RAL0, mac_low);
++        hw::write_reg(self.base, regs::RAH0, mac_high);
++
++        // 4. Clear multicast table
++        for i in 0..128 {
++            hw::write_reg(self.base, regs::MTA + i * 4, 0);
++        }
++
++        // 5. No flow control
++        hw::write_reg(self.base, regs::FCAL, 0);
++        hw::write_reg(self.base, regs::FCAH, 0);
++        hw::write_reg(self.base, regs::FCT, 0);
++        hw::write_reg(self.base, regs::FCTTV, 0);
++
++        // 6. Configure packet buffer sizes
++        hw::write_reg(self.base, regs::RXPBS, RXPBS_DEFAULT);
++        hw::write_reg(self.base, regs::TXPBS, TXPBS_DEFAULT);
++
++        // 7. Set up descriptor rings
++        self.init_rx();
++        self.init_tx();
++
++        // 8. Enable interrupts
++        self.init_interrupts();
++
++        // 9. Enable link
++        hw::set_flag(self.base, regs::CTRL, CTRL_SLU | CTRL_ASDE);
++        hw::clear_flag(self.base, regs::CTRL, CTRL_LRST | CTRL_PHY_RST | CTRL_ILOS);
++
++        // 10. Wait for link
++        self.wait_for_link();
++
++        // 11. Post-init register dump
++        let s = hw::read_reg(self.base, regs::STATUS);
++        log::info!("DIAG CTRL={:#010X} STATUS={:#010X} LU={} RCTL={:#010X} TCTL={:#010X}",
++            hw::read_reg(self.base, regs::CTRL), s, s & STATUS_LU != 0,
++            hw::read_reg(self.base, regs::RCTL), hw::read_reg(self.base, regs::TCTL));
++        log::info!("DIAG RDH={} RDT={} TDH={} TDT={} RAL0={:#010X} RAH0={:#010X}",
++            hw::read_reg(self.base, regs::RDH0), hw::read_reg(self.base, regs::RDT0),
++            hw::read_reg(self.base, regs::TDH0), hw::read_reg(self.base, regs::TDT0),
++            hw::read_reg(self.base, regs::RAL0), hw::read_reg(self.base, regs::RAH0));
++    }
++
++    /// Perform a global device reset.
++    unsafe fn reset(&self) {
++        // Disable interrupts first
++        hw::write_reg(self.base, regs::IMC, 0xFFFFFFFF);
++
++        // Write CTRL.RST
++        hw::set_flag(self.base, regs::CTRL, CTRL_RST);
++
++        // Wait for reset to complete (CTRL.RST clears itself)
++        for _ in 0..100 {
++            thread::sleep(time::Duration::from_millis(10));
++            if hw::read_reg(self.base, regs::CTRL) & CTRL_RST == 0 {
++                break;
++            }
++        }
++
++        // Post-reset delay
++        thread::sleep(time::Duration::from_millis(20));
++
++        // Disable interrupts again after reset
++        hw::write_reg(self.base, regs::IMC, 0xFFFFFFFF);
++
++        // Clear any pending interrupt causes
++        hw::read_reg(self.base, regs::ICR);
++
++        log::debug!("Reset complete, CTRL={:#010X}", hw::read_reg(self.base, regs::CTRL));
++    }
++
++    /// Initialize RX descriptor ring and enable receiver.
++    unsafe fn init_rx(&mut self) {
++        // Set up SRRCTL: advanced one-buffer descriptors, 2KB buffer size
++        let bsizepkt = BUF_SIZE / 1024; // in KB units
++        let srrctl = (bsizepkt as u32) << SRRCTL_BSIZEPKT_SHIFT
++            | SRRCTL_DESCTYPE_ADV_ONEBUF
++            | SRRCTL_DROP_EN;
++        hw::write_reg(self.base, regs::SRRCTL0, srrctl);
++
++        // Point each RX descriptor to its DMA buffer
++        for i in 0..self.receive_ring.len() {
++            self.receive_ring[i].read.pkt_addr = self.receive_buffer[i].physical() as u64;
++            self.receive_ring[i].read.hdr_addr = 0;
++        }
++
++        // Set ring base address
++        hw::write_reg(
++            self.base,
++            regs::RDBAH0,
++            ((self.receive_ring.physical() as u64) >> 32) as u32,
++        );
++        hw::write_reg(self.base, regs::RDBAL0, self.receive_ring.physical() as u32);
++
++        // Set ring length (bytes)
++        hw::write_reg(
++            self.base,
++            regs::RDLEN0,
++            (self.receive_ring.len() * mem::size_of::<AdvRxDesc>()) as u32,
++        );
++
++        // Set head to 0 (tail set AFTER queue enable per I225/I226 spec)
++        hw::write_reg(self.base, regs::RDH0, 0);
++
++        // Enable RX queue
++        hw::set_flag(self.base, regs::RXDCTL0, RXDCTL_ENABLE);
++
++        // Wait for queue enable
++        for _ in 0..100 {
++            if hw::read_reg(self.base, regs::RXDCTL0) & RXDCTL_ENABLE != 0 {
++                break;
++            }
++            thread::sleep(time::Duration::from_millis(1));
++        }
++
++        // Enable receiver: accept broadcast, strip CRC, 2KB buffer
++        hw::write_reg(
++            self.base,
++            regs::RCTL,
++            RCTL_EN | RCTL_BAM | RCTL_SECRC | RCTL_BSIZE_2048,
++        );
++
++        // Set tail AFTER queue and receiver are enabled (I225/I226 ignores
++        // RDT writes before RXDCTL.ENABLE is set)
++        hw::write_reg(self.base, regs::RDT0, (self.receive_ring.len() - 1) as u32);
++
++        log::debug!("RX ring initialized: {} descriptors, {}B buffers", RING_SIZE, BUF_SIZE);
++    }
++
++    /// Initialize TX descriptor ring and enable transmitter.
++    unsafe fn init_tx(&mut self) {
++        // Point each TX descriptor to its DMA buffer
++        for i in 0..self.transmit_ring.len() {
++            self.transmit_ring[i].read.buffer_addr =
++                self.transmit_buffer[i].physical() as u64;
++        }
++
++        // Set ring base address
++        hw::write_reg(
++            self.base,
++            regs::TDBAH0,
++            ((self.transmit_ring.physical() as u64) >> 32) as u32,
++        );
++        hw::write_reg(self.base, regs::TDBAL0, self.transmit_ring.physical() as u32);
++
++        // Set ring length (bytes)
++        hw::write_reg(
++            self.base,
++            regs::TDLEN0,
++            (self.transmit_ring.len() * mem::size_of::<AdvTxDesc>()) as u32,
++        );
++
++        // Set head to 0 (tail set AFTER queue enable)
++        hw::write_reg(self.base, regs::TDH0, 0);
++
++        // Enable TX queue
++        hw::set_flag(self.base, regs::TXDCTL0, TXDCTL_ENABLE);
++
++        // Wait for queue enable
++        for _ in 0..100 {
++            if hw::read_reg(self.base, regs::TXDCTL0) & TXDCTL_ENABLE != 0 {
++                break;
++            }
++            thread::sleep(time::Duration::from_millis(1));
++        }
++
++        // Enable transmitter: pad short packets, collision thresholds for full duplex
++        hw::write_reg(
++            self.base,
++            regs::TCTL,
++            TCTL_EN | TCTL_PSP | TCTL_CT_VAL | TCTL_COLD_FD,
++        );
++
++        // TX ring starts empty — set tail after queue enable
++        hw::write_reg(self.base, regs::TDT0, 0);
++
++        log::debug!("TX ring initialized: {} descriptors", RING_SIZE);
++    }
++
++    /// Set up interrupt mask for RX, TX, and link status change.
++    unsafe fn init_interrupts(&self) {
++        // Clear pending interrupts
++        hw::read_reg(self.base, regs::ICR);
++
++        // Enable: RX timer, TX writeback, link status change
++        hw::write_reg(
++            self.base,
++            regs::IMS,
++            ICR_RXT0 | ICR_TXDW | ICR_LSC | ICR_RXDMT0,
++        );
++
++        log::debug!("Interrupts enabled: RXT0|TXDW|LSC|RXDMT0");
++    }
++
++    /// Wait for link up with timeout.
++    unsafe fn wait_for_link(&self) {
++        log::info!("Waiting for link...");
++        for _ in 0..50 {
++            let status = hw::read_reg(self.base, regs::STATUS);
++            if status & STATUS_LU != 0 {
++                self.log_link_status();
++                return;
++            }
++            thread::sleep(time::Duration::from_millis(100));
++        }
++        log::warn!("Link did not come up after 5s (STATUS={:#010X})", hw::read_reg(self.base, regs::STATUS));
++    }
++
++    /// Build register dump string for the diag scheme path.
++    unsafe fn build_diag_string(&self) -> String {
++        let mut s = String::with_capacity(1024);
++        let status = hw::read_reg(self.base, regs::STATUS);
++        let ctrl = hw::read_reg(self.base, regs::CTRL);
++        let _ = writeln!(s, "CTRL={:#010X}", ctrl);
++        let _ = writeln!(s, "STATUS={:#010X}", status);
++        let _ = writeln!(s, "Link={}", if status & STATUS_LU != 0 { "UP" } else { "DOWN" });
++        let _ = writeln!(s, "Speed={}", if status & STATUS_SPEED_2500 != 0 { "2500" } else {
++            match status & STATUS_SPEED_MASK {
++                STATUS_SPEED_10 => "10", STATUS_SPEED_100 => "100",
++                STATUS_SPEED_1000 => "1000", _ => "?",
++            }
++        });
++        let _ = writeln!(s, "RCTL={:#010X}", hw::read_reg(self.base, regs::RCTL));
++        let _ = writeln!(s, "TCTL={:#010X}", hw::read_reg(self.base, regs::TCTL));
++        let _ = writeln!(s, "IMS={:#010X}", hw::read_reg(self.base, regs::IMS));
++        let _ = writeln!(s, "RXDCTL0={:#010X}", hw::read_reg(self.base, regs::RXDCTL0));
++        let _ = writeln!(s, "TXDCTL0={:#010X}", hw::read_reg(self.base, regs::TXDCTL0));
++        let _ = writeln!(s, "SRRCTL0={:#010X}", hw::read_reg(self.base, regs::SRRCTL0));
++        let _ = writeln!(s, "RDH0={}", hw::read_reg(self.base, regs::RDH0));
++        let _ = writeln!(s, "RDT0={}", hw::read_reg(self.base, regs::RDT0));
++        let _ = writeln!(s, "TDH0={}", hw::read_reg(self.base, regs::TDH0));
++        let _ = writeln!(s, "TDT0={}", hw::read_reg(self.base, regs::TDT0));
++        let _ = writeln!(s, "RAL0={:#010X}", hw::read_reg(self.base, regs::RAL0));
++        let _ = writeln!(s, "RAH0={:#010X}", hw::read_reg(self.base, regs::RAH0));
++        let _ = writeln!(s, "RXPBS={:#010X}", hw::read_reg(self.base, regs::RXPBS));
++        let _ = writeln!(s, "TXPBS={:#010X}", hw::read_reg(self.base, regs::TXPBS));
++        let _ = writeln!(s, "ICR={:#010X}", hw::read_reg(self.base, regs::ICR));
++        let _ = writeln!(s, "MAC={:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
++            self.mac_address[0], self.mac_address[1], self.mac_address[2],
++            self.mac_address[3], self.mac_address[4], self.mac_address[5]);
++        s
++    }
++
++    /// Log the current link speed.
++    unsafe fn log_link_status(&self) {
++        let status = hw::read_reg(self.base, regs::STATUS);
++        if status & STATUS_LU != 0 {
++            let speed = if status & STATUS_SPEED_2500 != 0 {
++                "2500 Mb/s"
++            } else {
++                match status & STATUS_SPEED_MASK {
++                    STATUS_SPEED_10 => "10 Mb/s",
++                    STATUS_SPEED_100 => "100 Mb/s",
++                    STATUS_SPEED_1000 => "1000 Mb/s",
++                    _ => "unknown",
++                }
++            };
++            log::info!("Link up at {}", speed);
++        } else {
++            log::info!("Link down");
++        }
++    }
++}
+diff -ruN a/drivers/net/igcd/src/hw.rs b/drivers/net/igcd/src/hw.rs
+--- a/drivers/net/igcd/src/hw.rs
++++ b/drivers/net/igcd/src/hw.rs
+@@ -0,0 +1,46 @@
++// Hardware register access for Intel I225/I226
++// MMIO BAR0 volatile read/write, same pattern as e1000d
++
++use std::ptr;
++
++/// Read a 32-bit register at `base + offset` via volatile MMIO.
++///
++/// # Safety
++/// `base` must point to a valid MMIO mapping of the NIC BAR0.
++/// `offset` must be a valid register offset within the BAR.
++#[inline]
++pub unsafe fn read_reg(base: usize, offset: u32) -> u32 {
++    ptr::read_volatile((base + offset as usize) as *const u32)
++}
++
++/// Write a 32-bit value to register at `base + offset` via volatile MMIO.
++/// Returns the value read back after writing (write-then-read pattern).
++///
++/// # Safety
++/// `base` must point to a valid MMIO mapping of the NIC BAR0.
++/// `offset` must be a valid register offset within the BAR.
++#[inline]
++pub unsafe fn write_reg(base: usize, offset: u32, value: u32) -> u32 {
++    ptr::write_volatile((base + offset as usize) as *mut u32, value);
++    ptr::read_volatile((base + offset as usize) as *const u32)
++}
++
++/// Set bits in a register (read-modify-write).
++///
++/// # Safety
++/// Same requirements as `read_reg`/`write_reg`.
++#[inline]
++pub unsafe fn set_flag(base: usize, offset: u32, flag: u32) {
++    let val = read_reg(base, offset);
++    write_reg(base, offset, val | flag);
++}
++
++/// Clear bits in a register (read-modify-write).
++///
++/// # Safety
++/// Same requirements as `read_reg`/`write_reg`.
++#[inline]
++pub unsafe fn clear_flag(base: usize, offset: u32, flag: u32) {
++    let val = read_reg(base, offset);
++    write_reg(base, offset, val & !flag);
++}
+diff -ruN a/drivers/net/igcd/src/main.rs b/drivers/net/igcd/src/main.rs
+--- a/drivers/net/igcd/src/main.rs
++++ b/drivers/net/igcd/src/main.rs
+@@ -0,0 +1,96 @@
++use std::io::{Read, Write};
++use std::os::unix::io::AsRawFd;
++
++use driver_network::NetworkScheme;
++use event::{user_data, EventQueue};
++use common::MemoryType;
++use pcid_interface::PciFunctionHandle;
++
++pub mod defines;
++pub mod desc;
++pub mod device;
++pub mod hw;
++pub mod nvm;
++pub mod regs;
++
++fn main() {
++    pcid_interface::pci_daemon(daemon);
++}
++
++fn daemon(daemon: daemon::Daemon, mut pcid_handle: PciFunctionHandle) -> ! {
++    let pci_config = pcid_handle.config();
++
++    let mut name = pci_config.func.name();
++    name.push_str("_igc");
++
++    common::setup_logging(
++        "net",
++        "pci",
++        &name,
++        common::output_level(),
++        common::file_level(),
++    );
++
++    let irq = pci_config
++        .func
++        .legacy_interrupt_line
++        .expect("igcd: no legacy interrupts supported");
++
++    log::info!("Intel I225/I226 (igc) {}", pci_config.func.display());
++
++    let mut irq_file = irq.irq_handle("igcd");
++
++    let address = unsafe { pcid_handle.map_bar(0, MemoryType::Uncacheable) }.ptr.as_ptr() as usize;
++
++    let mut scheme = NetworkScheme::new(
++        move || unsafe {
++            device::Igc::new(address).expect("igcd: failed to allocate device")
++        },
++        daemon,
++        format!("network.{name}"),
++    );
++
++    user_data! {
++        enum Source {
++            Irq,
++            Scheme,
++        }
++    }
++
++    let event_queue = EventQueue::<Source>::new().expect("igcd: failed to create event queue");
++
++    event_queue
++        .subscribe(
++            irq_file.as_raw_fd() as usize,
++            Source::Irq,
++            event::EventFlags::READ,
++        )
++        .expect("igcd: failed to subscribe to IRQ fd");
++    event_queue
++        .subscribe(
++            scheme.event_handle().raw(),
++            Source::Scheme,
++            event::EventFlags::READ,
++        )
++        .expect("igcd: failed to subscribe to scheme fd");
++
++    libredox::call::setrens(0, 0).expect("igcd: failed to enter null namespace");
++
++    scheme.tick().unwrap();
++
++    for event in event_queue.map(|e| e.expect("igcd: failed to get event")) {
++        match event.user_data {
++            Source::Irq => {
++                let mut irq = [0; 8];
++                irq_file.read(&mut irq).unwrap();
++                if unsafe { scheme.adapter().irq() } {
++                    irq_file.write(&mut irq).unwrap();
++
++                    scheme.tick().expect("igcd: failed to handle IRQ")
++                }
++            }
++            Source::Scheme => scheme.tick().expect("igcd: failed to handle scheme op"),
++        }
++    }
++    unreachable!()
++}
+diff -ruN a/drivers/net/igcd/src/nvm.rs b/drivers/net/igcd/src/nvm.rs
+--- a/drivers/net/igcd/src/nvm.rs
++++ b/drivers/net/igcd/src/nvm.rs
+@@ -0,0 +1,70 @@
++// NVM (EEPROM) read for Intel I225/I226
++// Translated from FreeBSD igc_nvm.c (igc_read_nvm_eerd)
++
++use crate::defines;
++use crate::hw;
++use crate::regs;
++
++/// Read a single 16-bit word from NVM via the EERD register.
++///
++/// # Safety
++/// `base` must point to a valid MMIO BAR0 mapping.
++pub unsafe fn read_nvm_word(base: usize, offset: u16) -> Option<u16> {
++    // Write address and start bit to EERD
++    let eerd_val = ((offset as u32) << defines::NVM_RW_ADDR_SHIFT) | defines::NVM_RW_REG_START;
++    hw::write_reg(base, regs::EERD, eerd_val);
++
++    // Poll for completion (DONE bit)
++    for _ in 0..1000 {
++        let val = hw::read_reg(base, regs::EERD);
++        if val & defines::NVM_RW_REG_DONE != 0 {
++            return Some((val >> defines::NVM_RW_REG_DATA) as u16);
++        }
++        // Small delay between polls
++        core::hint::spin_loop();
++    }
++
++    None // Timed out
++}
++
++/// Read the 6-byte MAC address from NVM (words 0-2).
++/// Falls back to reading RAL0/RAH0 registers if NVM read fails.
++///
++/// # Safety
++/// `base` must point to a valid MMIO BAR0 mapping.
++pub unsafe fn read_mac_address(base: usize) -> [u8; 6] {
++    // Try NVM first: words 0, 1, 2 contain the MAC address
++    if let (Some(w0), Some(w1), Some(w2)) = (
++        read_nvm_word(base, 0),
++        read_nvm_word(base, 1),
++        read_nvm_word(base, 2),
++    ) {
++        let mac = [
++            w0 as u8,
++            (w0 >> 8) as u8,
++            w1 as u8,
++            (w1 >> 8) as u8,
++            w2 as u8,
++            (w2 >> 8) as u8,
++        ];
++
++        // Validate: not all zeros and not all ones
++        if mac != [0; 6] && mac != [0xFF; 6] {
++            return mac;
++        }
++    }
++
++    log::warn!("NVM MAC read failed, falling back to RAL0/RAH0");
++
++    // Fallback: read from Receive Address registers (BIOS programs these)
++    let low = hw::read_reg(base, regs::RAL0);
++    let high = hw::read_reg(base, regs::RAH0);
++    [
++        low as u8,
++        (low >> 8) as u8,
++        (low >> 16) as u8,
++        (low >> 24) as u8,
++        high as u8,
++        (high >> 8) as u8,
++    ]
++}
+diff -ruN a/drivers/net/igcd/src/regs.rs b/drivers/net/igcd/src/regs.rs
+--- a/drivers/net/igcd/src/regs.rs
++++ b/drivers/net/igcd/src/regs.rs
+@@ -0,0 +1,63 @@
++// Register offsets for Intel I225/I226 (igc family)
++// Translated from FreeBSD sys/dev/igc/igc_regs.h
++
++// General
++pub const CTRL: u32 = 0x0000;
++pub const STATUS: u32 = 0x0008;
++
++// EEPROM/NVM
++pub const EECD: u32 = 0x0010;
++pub const EERD: u32 = 0x0014;
++
++// PHY
++pub const MDIC: u32 = 0x0020;
++
++// Flow control (unused, zeroed on init)
++pub const FCAL: u32 = 0x0028;
++pub const FCAH: u32 = 0x002C;
++pub const FCT: u32 = 0x0030;
++pub const FCTTV: u32 = 0x0170;
++
++// Interrupt registers (I225/I226 offsets, NOT legacy E1000)
++pub const ICR: u32 = 0x01500;
++pub const ICS: u32 = 0x01504;
++pub const IMS: u32 = 0x01508;
++pub const IMC: u32 = 0x0150C;
++
++// RX control
++pub const RCTL: u32 = 0x0100;
++
++// TX control
++pub const TCTL: u32 = 0x0400;
++
++// RX queue 0 descriptor ring
++pub const RDBAL0: u32 = 0xC000;
++pub const RDBAH0: u32 = 0xC004;
++pub const RDLEN0: u32 = 0xC008;
++pub const SRRCTL0: u32 = 0xC00C;
++pub const RDH0: u32 = 0xC010;
++pub const RDT0: u32 = 0xC018;
++pub const RXDCTL0: u32 = 0xC028;
++
++// TX queue 0 descriptor ring
++pub const TDBAL0: u32 = 0xE000;
++pub const TDBAH0: u32 = 0xE004;
++pub const TDLEN0: u32 = 0xE008;
++pub const TDH0: u32 = 0xE010;
++pub const TDT0: u32 = 0xE018;
++pub const TXDCTL0: u32 = 0xE028;
++
++// Receive address (MAC)
++pub const RAL0: u32 = 0x5400;
++pub const RAH0: u32 = 0x5404;
++
++// Multicast table array (128 entries)
++pub const MTA: u32 = 0x5200;
++
++// Packet buffer sizing
++pub const RXPBS: u32 = 0x2404;
++pub const TXPBS: u32 = 0x3404;
++
++// Statistics (read-on-clear)
++pub const GPRC: u32 = 0x04074;
++pub const GPTC: u32 = 0x04080;
+diff -ruN a/drivers/net/virtio-netd/src/main.rs b/drivers/net/virtio-netd/src/main.rs
+--- a/drivers/net/virtio-netd/src/main.rs
++++ b/drivers/net/virtio-netd/src/main.rs
+@@ -2,6 +2,7 @@
+ 
+ use std::fs::File;
+ use std::io::{Read, Write};
++use std::os::fd::AsRawFd;
+ 
+ use driver_network::NetworkScheme;
+ use pcid_interface::PciFunctionHandle;
+@@ -99,7 +100,11 @@
+     // > packets, and outgoing packets are enqueued into another
+     // > for transmission in that order.
+     //
+-    let rx_queue = device.setup_queue()?;
++    // Retain the RX IRQ so packet arrivals wake the network scheme as well
++    // as virtio-core's completion thread. A scheme-only event loop can idle forever.
++    let rx_irq = device.alloc_irq();
++    let irq_file = rx_irq.irq_handle().try_clone()?;
++    let rx_queue = device.transport.setup_queue(rx_irq)?;
+     let tx_queue = device.setup_queue()?;
+ 
+     device.transport.run_device();
+@@ -124,6 +129,12 @@
+         data: 0,
+     })?;
+ 
++    event_queue.write(&syscall::Event {
++        id: irq_file.as_raw_fd() as usize,
++        flags: syscall::EVENT_READ,
++        data: 1,
++    })?;
++
+     libredox::call::setrens(0, 0).expect("virtio-netd: failed to enter null namespace");
+ 
+     scheme.tick()?;
+diff -ruN a/drivers/pcid/src/main.rs b/drivers/pcid/src/main.rs
+--- a/drivers/pcid/src/main.rs
++++ b/drivers/pcid/src/main.rs
+@@ -27,6 +27,59 @@
+     enabled: bool,
+ }
+ 
++/// Read BAR address without size probing (for hypervisors that don't support BAR relocation).
++/// This reads the BAR value directly from config space without writing to it.
++/// Returns (bar_value, is_64bit) where is_64bit indicates if this BAR consumes two slots.
++fn read_bar_no_probe(pcie: &Pcie, pci_address: PciAddress, bar_index: u8) -> Option<(PciBar, bool)> {
++    use pci_types::ConfigRegionAccess;
++
++    let offset = 0x10 + u16::from(bar_index) * 4;
++    let bar_low = unsafe { pcie.read(pci_address, offset) };
++
++    // BAR not implemented
++    if bar_low == 0 {
++        return None;
++    }
++
++    // Check if I/O or Memory BAR
++    if bar_low & 1 == 1 {
++        // I/O BAR
++        let port = (bar_low & !0x3) as u16;
++        // Use a default I/O size of 256 bytes
++        Some((PciBar::Port(port), false))
++    } else {
++        // Memory BAR - check type (bits 1-2)
++        let bar_type = (bar_low >> 1) & 0x3;
++        let addr_low = bar_low & !0xF;
++
++        if bar_type == 0x2 {
++            // 64-bit BAR - read high part
++            let bar_high = unsafe { pcie.read(pci_address, offset + 4) };
++            let address = (u64::from(bar_high) << 32) | u64::from(addr_low);
++            // Use default size of 1MB for virtio capability structures
++            // Cloud Hypervisor's virtio BARs can be quite large:
++            // - MSI-X table at offset 0x8000
++            // - PBA (Pending Bit Array) at offset 0x48000+
++            Some((PciBar::Memory64 { addr: address, size: 0x100000 }, true))
++        } else {
++            // 32-bit BAR
++            let address = u32::from(addr_low);
++            // Use default size of 1MB for virtio capability structures
++            // Cloud Hypervisor's virtio BARs can be quite large:
++            // - MSI-X table at offset 0x8000
++            // - PBA (Pending Bit Array) at offset 0x48000+
++            Some((PciBar::Memory32 { addr: address, size: 0x100000 }, false))
++        }
++    }
++}
++
++/// Check if this is a virtio device (vendor ID 0x1AF4).
++/// Virtio devices should use no-probe BAR reading on hypervisors like Cloud Hypervisor
++/// that don't support BAR relocation during size detection.
++fn is_virtio_device(vendor_id: u16) -> bool {
++    vendor_id == 0x1AF4
++}
++
+ fn handle_parsed_header(
+     pcie: &Pcie,
+     tree: &mut BTreeMap<PciAddress, Func>,
+@@ -35,35 +88,54 @@
+ ) {
+     let mut bars = [PciBar::None; 6];
+     let mut skip = false;
++
++    // For virtio devices, avoid BAR size probing which writes to config space.
++    // Cloud Hypervisor and similar minimal hypervisors interpret these writes as
++    // BAR relocation requests and fail with "Failed moving device BAR" errors.
++    let use_no_probe = is_virtio_device(full_device_id.vendor_id);
++
+     for i in 0..6 {
+         if skip {
+             skip = false;
+             continue;
+         }
+-        match endpoint_header.bar(i, pcie) {
+-            Some(TyBar::Io { port }) => bars[i as usize] = PciBar::Port(port.try_into().unwrap()),
+-            Some(TyBar::Memory32 {
+-                address,
+-                size,
+-                prefetchable: _,
+-            }) => {
+-                bars[i as usize] = PciBar::Memory32 {
+-                    addr: address,
+-                    size,
++
++        if use_no_probe {
++            // Read BAR without size probing
++            match read_bar_no_probe(pcie, endpoint_header.header().address(), i) {
++                Some((bar, is_64bit)) => {
++                    bars[i as usize] = bar;
++                    skip = is_64bit;
+                 }
++                None => bars[i as usize] = PciBar::None,
+             }
+-            Some(TyBar::Memory64 {
+-                address,
+-                size,
+-                prefetchable: _,
+-            }) => {
+-                bars[i as usize] = PciBar::Memory64 {
+-                    addr: address,
++        } else {
++            // Normal BAR probing for non-virtio devices
++            match endpoint_header.bar(i, pcie) {
++                Some(TyBar::Io { port }) => bars[i as usize] = PciBar::Port(port.try_into().unwrap()),
++                Some(TyBar::Memory32 {
++                    address,
+                     size,
+-                };
+-                skip = true; // Each 64bit memory BAR occupies two slots
++                    prefetchable: _,
++                }) => {
++                    bars[i as usize] = PciBar::Memory32 {
++                        addr: address,
++                        size,
++                    }
++                }
++                Some(TyBar::Memory64 {
++                    address,
++                    size,
++                    prefetchable: _,
++                }) => {
++                    bars[i as usize] = PciBar::Memory64 {
++                        addr: address,
++                        size,
++                    };
++                    skip = true; // Each 64bit memory BAR occupies two slots
++                }
++                None => bars[i as usize] = PciBar::None,
+             }
+-            None => bars[i as usize] = PciBar::None,
+         }
+     }
+ 
+@@ -116,7 +188,12 @@
+         })
+     };
+ 
+-    let rom = get_rom(endpoint_header.header().address(), 0x30);
++    // Skip ROM probing for virtio devices (they don't have ROMs and probing writes to config space)
++    let rom = if use_no_probe {
++        None
++    } else {
++        get_rom(endpoint_header.header().address(), 0x30)
++    };
+     if let Some(rom) = rom {
+         debug!("    ROM={:08X}", rom.addr);
+     }
+diff -ruN a/drivers/storage/virtio-blkd/src/scheme.rs b/drivers/storage/virtio-blkd/src/scheme.rs
+--- a/drivers/storage/virtio-blkd/src/scheme.rs
++++ b/drivers/storage/virtio-blkd/src/scheme.rs
+@@ -33,15 +33,16 @@
+             .chain(Buffer::new(status).flags(DescriptorFlags::WRITE_ONLY))
+             .build();
+ 
+-        let (written, [_, result, status]) = self.send(chain).await.into_parts();
++        let (_written, [_, result, status]) = self.send(chain).await.into_parts();
+         let status: Dma<u8> = status.into_inner();
+         assert_eq!(*status, 0);
+ 
+-        // XXX: Subtract 1 because the of status byte.
+-        let written = written as usize - 1;
++        // The used-ring length is not portable: QEMU counts the status byte,
++        // Cloud Hypervisor reports the data bytes only. A request that completed
++        // with status 0 always fills the whole data buffer, so use its length.
+         let result: Dma<[u8]> = result.into_inner();
+-        target[..written].copy_from_slice(&result);
+-        written
++        target[..result.len()].copy_from_slice(&result);
++        result.len()
+     }
+ 
+     async fn write(&self, block: u64, target: &[u8]) -> usize {
+diff -ruN a/drivers/storage/virtio-fsd/Cargo.toml b/drivers/storage/virtio-fsd/Cargo.toml
+--- a/drivers/storage/virtio-fsd/Cargo.toml
++++ b/drivers/storage/virtio-fsd/Cargo.toml
+@@ -0,0 +1,22 @@
++[package]
++name = "virtio-fsd"
++version = "0.1.0"
++edition = "2021"
++description = "VirtIO filesystem driver for Redox OS (virtio-fs / FUSE over virtqueue)"
++
++[dependencies]
++anyhow.workspace = true
++log.workspace = true
++thiserror = "1.0.40"
++static_assertions = "1.1.0"
++futures = { version = "0.3.28", features = ["executor"] }
++
++redox_event.workspace = true
++redox_syscall = { workspace = true, features = ["std"] }
++redox-scheme.workspace = true
++
++common = { path = "../../common" }
++daemon = { path = "../../../daemon" }
++pcid = { path = "../../pcid" }
++virtio-core = { path = "../../virtio-core" }
++libredox.workspace = true
+diff -ruN a/drivers/storage/virtio-fsd/src/fuse.rs b/drivers/storage/virtio-fsd/src/fuse.rs
+--- a/drivers/storage/virtio-fsd/src/fuse.rs
++++ b/drivers/storage/virtio-fsd/src/fuse.rs
+@@ -0,0 +1,363 @@
++//! FUSE protocol definitions for virtio-fs.
++//!
++//! The virtio-fs device speaks the standard Linux FUSE protocol over virtqueues.
++//! The host runs virtiofsd which translates FUSE ops to host filesystem ops.
++//!
++//! References:
++//! - https://docs.oasis-open.org/virtio/virtio/v1.2/cs01/virtio-v1.2-cs01.html#x1-45900011
++//! - Linux include/uapi/linux/fuse.h
++
++use static_assertions::const_assert_eq;
++
++// ============================================================================
++// FUSE opcodes
++// ============================================================================
++
++#[repr(u32)]
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum FuseOpcode {
++    Lookup = 1,
++    Forget = 2,
++    Getattr = 3,
++    Setattr = 4,
++    Readlink = 5,
++    Symlink = 6,
++    // Mknod = 8,
++    Mkdir = 9,
++    Unlink = 10,
++    Rmdir = 11,
++    // Rename = 12,
++    // Link = 13,
++    Open = 14,
++    Read = 15,
++    Write = 16,
++    Statfs = 17,
++    Release = 18,
++    // Fsync = 20,
++    // Setxattr = 21,
++    // Getxattr = 22,
++    // Listxattr = 23,
++    // Removexattr = 24,
++    Flush = 25,
++    Init = 26,
++    Opendir = 27,
++    Readdir = 28,
++    Releasedir = 29,
++    // Fsyncdir = 30,
++    // Access = 34,
++    Create = 35,
++    // Batchforget = 42,
++    Readdirplus = 44,
++    // Setupmapping = 48,
++    // Removemapping = 49,
++}
++
++// ============================================================================
++// FUSE wire types (must match Linux kernel FUSE ABI exactly)
++// ============================================================================
++
++/// FUSE request header — sent from guest to host.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseInHeader {
++    pub len: u32,
++    pub opcode: u32,
++    pub unique: u64,
++    pub nodeid: u64,
++    pub uid: u32,
++    pub gid: u32,
++    pub pid: u32,
++    pub total_extlen: u16,
++    pub padding: u16,
++}
++
++const_assert_eq!(core::mem::size_of::<FuseInHeader>(), 40);
++
++/// FUSE response header — returned from host to guest.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseOutHeader {
++    pub len: u32,
++    pub error: i32,
++    pub unique: u64,
++}
++
++const_assert_eq!(core::mem::size_of::<FuseOutHeader>(), 16);
++
++/// FUSE_INIT request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseInitIn {
++    pub major: u32,
++    pub minor: u32,
++    pub max_readahead: u32,
++    pub flags: u32,
++    pub flags2: u32,
++    pub unused: [u32; 11],
++}
++
++/// FUSE_INIT response body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseInitOut {
++    pub major: u32,
++    pub minor: u32,
++    pub max_readahead: u32,
++    pub flags: u32,
++    pub max_background: u16,
++    pub congestion_threshold: u16,
++    pub max_write: u32,
++    pub time_gran: u32,
++    pub max_pages: u16,
++    pub map_alignment: u16,
++    pub flags2: u32,
++    pub max_stack_depth: u32,
++    pub unused: [u32; 6],
++}
++
++/// FUSE_GETATTR request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseGetattrIn {
++    pub getattr_flags: u32,
++    pub dummy: u32,
++    pub fh: u64,
++}
++
++/// FUSE file attributes (like struct stat).
++#[repr(C)]
++#[derive(Debug, Clone, Copy, Default)]
++pub struct FuseAttr {
++    pub ino: u64,
++    pub size: u64,
++    pub blocks: u64,
++    pub atime: u64,
++    pub mtime: u64,
++    pub ctime: u64,
++    pub atimensec: u32,
++    pub mtimensec: u32,
++    pub ctimensec: u32,
++    pub mode: u32,
++    pub nlink: u32,
++    pub uid: u32,
++    pub gid: u32,
++    pub rdev: u32,
++    pub blksize: u32,
++    pub flags: u32,
++}
++
++/// FUSE_GETATTR response body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseAttrOut {
++    pub attr_valid: u64,
++    pub attr_valid_nsec: u32,
++    pub dummy: u32,
++    pub attr: FuseAttr,
++}
++
++/// FUSE_LOOKUP response body (same as FUSE_ENTRY).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseEntryOut {
++    pub nodeid: u64,
++    pub generation: u64,
++    pub entry_valid: u64,
++    pub attr_valid: u64,
++    pub entry_valid_nsec: u32,
++    pub attr_valid_nsec: u32,
++    pub attr: FuseAttr,
++}
++
++/// FUSE_OPEN request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseOpenIn {
++    pub flags: u32,
++    pub open_flags: u32,
++}
++
++/// FUSE_OPEN response body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseOpenOut {
++    pub fh: u64,
++    pub open_flags: u32,
++    pub backing_id: i32,
++}
++
++/// FUSE_READ request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseReadIn {
++    pub fh: u64,
++    pub offset: u64,
++    pub size: u32,
++    pub read_flags: u32,
++    pub lock_owner: u64,
++    pub flags: u32,
++    pub padding: u32,
++}
++
++/// FUSE_RELEASE request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseReleaseIn {
++    pub fh: u64,
++    pub flags: u32,
++    pub release_flags: u32,
++    pub lock_owner: u64,
++}
++
++/// FUSE_STATFS response body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseStatfsOut {
++    pub st: FuseKstatfs,
++}
++
++/// FUSE filesystem stats (like struct statfs).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseKstatfs {
++    pub blocks: u64,
++    pub bfree: u64,
++    pub bavail: u64,
++    pub files: u64,
++    pub ffree: u64,
++    pub bsize: u32,
++    pub namelen: u32,
++    pub frsize: u32,
++    pub padding: u32,
++    pub spare: [u32; 6],
++}
++
++/// FUSE READDIRPLUS entry (inline in readdir response).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseDirentplus {
++    pub entry_out: FuseEntryOut,
++    pub dirent: FuseDirent,
++}
++
++/// FUSE directory entry (inline in readdir response).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseDirent {
++    pub ino: u64,
++    pub off: u64,
++    pub namelen: u32,
++    pub typ: u32,
++    // name bytes follow (variable length, padded to 8 bytes)
++}
++
++/// FUSE_WRITE request body (precedes the actual data).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseWriteIn {
++    pub fh: u64,
++    pub offset: u64,
++    pub size: u32,
++    pub write_flags: u32,
++    pub lock_owner: u64,
++    pub flags: u32,
++    pub padding: u32,
++}
++
++/// FUSE_WRITE response body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseWriteOut {
++    pub size: u32,
++    pub padding: u32,
++}
++
++/// FUSE_CREATE request body (followed by null-terminated filename).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseCreateIn {
++    pub flags: u32,
++    pub mode: u32,
++    pub umask: u32,
++    pub open_flags: u32,
++}
++
++/// FUSE_MKDIR request body (followed by null-terminated dirname).
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseMkdirIn {
++    pub mode: u32,
++    pub umask: u32,
++}
++
++/// FUSE_SETATTR request body.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseSetattrIn {
++    pub valid: u32,
++    pub padding: u32,
++    pub fh: u64,
++    pub size: u64,
++    pub lock_owner: u64,
++    pub atime: u64,
++    pub mtime: u64,
++    pub ctime: u64,
++    pub atimensec: u32,
++    pub mtimensec: u32,
++    pub ctimensec: u32,
++    pub mode: u32,
++    pub unused4: u32,
++    pub uid: u32,
++    pub gid: u32,
++    pub unused5: u32,
++}
++
++/// FUSE_FLUSH request body.
++///
++/// Sent before FUSE_RELEASE to flush dirty pages for a file handle.
++#[repr(C)]
++#[derive(Debug, Clone, Copy)]
++pub struct FuseFlushIn {
++    pub fh: u64,
++    pub unused: u32,
++    pub padding: u32,
++    pub lock_owner: u64,
++}
++
++// FUSE_SYMLINK has no fixed input struct. The request body is two
++// null-terminated strings packed sequentially: `name\0linkname\0`.
++// `name` is the new symlink entry to create, `linkname` is the target
++// path it points to. This matches the Linux kernel FUSE protocol
++// (fs/fuse/dir.c fuse_symlink: args[0]=name, args[1]=link).
++
++/// FUSE_SETATTR valid bits.
++pub const FATTR_SIZE: u32 = 1 << 3;
++pub const FATTR_FH: u32 = 1 << 6;
++
++// ============================================================================
++// FUSE constants
++// ============================================================================
++
++/// FUSE kernel protocol version we speak.
++pub const FUSE_KERNEL_VERSION: u32 = 7;
++/// FUSE kernel minor version (7.39 is current as of Linux 6.x).
++pub const FUSE_KERNEL_MINOR_VERSION: u32 = 39;
++
++/// Maximum size for read/write data transfers.
++pub const FUSE_MAX_PAGES: u32 = 256; // 1 MiB with 4K pages
++
++// S_IF* mode constants (POSIX).
++pub const S_IFMT: u32 = 0o170000;
++pub const S_IFDIR: u32 = 0o040000;
++pub const S_IFREG: u32 = 0o100000;
++pub const S_IFLNK: u32 = 0o120000;
++
++/// Round up to FUSE dirent alignment (8 bytes).
++pub const fn fuse_dirent_align(x: usize) -> usize {
++    (x + 7) & !7
++}
++
++/// Size of a FuseDirent plus its name, padded to alignment.
++pub const fn fuse_dirent_size(namelen: usize) -> usize {
++    fuse_dirent_align(core::mem::size_of::<FuseDirent>() + namelen)
++}
+diff -ruN a/drivers/storage/virtio-fsd/src/main.rs b/drivers/storage/virtio-fsd/src/main.rs
+--- a/drivers/storage/virtio-fsd/src/main.rs
++++ b/drivers/storage/virtio-fsd/src/main.rs
+@@ -0,0 +1,172 @@
++//! virtio-fsd: VirtIO filesystem driver for Redox OS.
++//!
++//! Implements the virtio-fs device (device ID 26, PCI 0x1AF4:0x105A)
++//! which speaks the FUSE protocol over virtqueues. The host runs virtiofsd
++//! to serve a host directory to the guest.
++//!
++//! Architecture:
++//!   Cloud Hypervisor --fs tag=shared,socket=/tmp/virtiofsd.sock
++//!   → PCI device 0x1AF4:0x105A appears in guest
++//!   → pcid-spawner starts this driver
++//!   → Driver sets up virtqueues, sends FUSE_INIT
++//!   → Registers as Redox scheme (e.g., /scheme/shared)
++//!   → Programs access files via /scheme/shared/path/to/file
++//!
++//! This enables host↔guest shared directories — the critical channel for
++//! the snix build bridge (guest evaluates config, host builds, shared dir
++//! transfers outputs).
++
++mod fuse;
++mod scheme;
++mod session;
++mod transport;
++
++use pcid_interface::PciFunctionHandle;
++use redox_scheme::scheme::SchemeState;
++use redox_scheme::{RequestKind, SignalBehavior, Socket};
++
++use crate::scheme::VirtioFsScheme;
++use crate::session::FuseSession;
++
++fn main() {
++    pcid_interface::pci_daemon(daemon_runner);
++}
++
++fn daemon_runner(daemon: daemon::Daemon, pcid_handle: PciFunctionHandle) -> ! {
++    match run_daemon(daemon, pcid_handle) {
++        Ok(()) => eprintln!("virtio-fsd: daemon exited normally"),
++        Err(e) => eprintln!("virtio-fsd: FATAL ERROR: {}", e),
++    }
++    unreachable!();
++}
++
++fn run_daemon(
++    daemon: daemon::Daemon,
++    mut pcid_handle: PciFunctionHandle,
++) -> anyhow::Result<()> {
++    // Use eprintln! for early-boot serial output (before logd is ready)
++    eprintln!("virtio-fsd: starting driver initialization");
++
++    common::setup_logging(
++        "fs",
++        "pci",
++        "virtio-fsd",
++        common::output_level(),
++        common::file_level(),
++    );
++
++    let pci_config = pcid_handle.config();
++    let device_id = pci_config.func.full_device_id.device_id;
++
++    eprintln!("virtio-fsd: PCI device ID: {:#x}", device_id);
++
++    // virtio-fs modern device ID: 0x1040 + device_type(26) = 0x105A
++    assert_eq!(
++        device_id, 0x105A,
++        "unexpected virtio-fs device ID: {:#x} (expected 0x105A)",
++        device_id
++    );
++    eprintln!("virtio-fsd: initiating startup sequence");
++
++    // Probe the virtio device (reset, negotiate, set up PCI capabilities)
++    eprintln!("virtio-fsd: probing virtio device...");
++    let device = virtio_core::probe_device(&mut pcid_handle)?;
++    eprintln!("virtio-fsd: virtio device probed successfully");
++
++    // Read the filesystem tag from device config space.
++    let tag = {
++        let mut tag_bytes = [0u8; 36];
++        for i in 0..36 {
++            let byte = device.transport.load_config(i as u8, 1) as u8;
++            tag_bytes[i] = byte;
++        }
++        // Find the null terminator
++        let len = tag_bytes.iter().position(|&b| b == 0).unwrap_or(36);
++        String::from_utf8_lossy(&tag_bytes[..len]).to_string()
++    };
++
++    // Read number of request queues
++    let num_request_queues = device.transport.load_config(36, 4) as u32;
++
++    eprintln!(
++        "virtio-fsd: tag='{}', num_request_queues={}",
++        tag,
++        num_request_queues
++    );
++
++    // Finalize feature negotiation
++    eprintln!("virtio-fsd: finalizing features...");
++    device.transport.finalize_features();
++
++    // Set up virtqueues:
++    //   Queue 0: hiprio (high-priority, for FORGET etc.)
++    //   Queue 1: request queue (normal FUSE operations)
++    let _hiprio_queue = device.setup_queue()?;
++    let request_queue = device.setup_queue()?;
++
++    // Device is alive
++    device.transport.run_device();
++    eprintln!("virtio-fsd: device is running, setting up queues...");
++
++    // Initialize the FUSE session
++    eprintln!("virtio-fsd: sending FUSE_INIT...");
++    let session = FuseSession::init(request_queue)
++        .map_err(|e| {
++            eprintln!("virtio-fsd: FUSE init FAILED: {}", e);
++            anyhow::anyhow!("FUSE init failed: {}", e)
++        })?;
++
++    eprintln!("virtio-fsd: FUSE session initialized successfully");
++
++    // Register as a Redox scheme using the tag as the scheme name.
++    // This makes the filesystem accessible at /scheme/<tag>/
++    eprintln!("virtio-fsd: creating scheme socket...");
++    let socket = Socket::create()?;
++
++    let mut scheme_handler = VirtioFsScheme::new(session, tag.clone());
++    let mut scheme_state = SchemeState::new();
++
++    // Register the scheme (calls scheme_root internally)
++    eprintln!("virtio-fsd: registering scheme '{}'...", tag);
++    redox_scheme::scheme::register_sync_scheme(&socket, &tag, &mut scheme_handler)?;
++
++    eprintln!("virtio-fsd: scheme '{}' registered successfully!", tag);
++
++    // Signal daemon readiness (consumes daemon)
++    daemon.ready();
++
++    // Drop into null namespace (security: no further scheme access needed)
++    libredox::call::setrens(0, 0).expect("virtio-fsd: failed to enter null namespace");
++
++    // Main event loop: handle scheme requests
++    loop {
++        let req = match socket.next_request(SignalBehavior::Restart)? {
++            None => break, // Socket closed
++            Some(req) => req,
++        };
++
++        match req.kind() {
++            RequestKind::Call(call_req) => {
++                // handle_sync dispatches to SchemeSync trait methods
++                let response = call_req.handle_sync(&mut scheme_handler, &mut scheme_state);
++                if !socket.write_response(response, SignalBehavior::Restart)? {
++                    break;
++                }
++            }
++            RequestKind::OnClose { id } => {
++                use redox_scheme::scheme::SchemeSync;
++                scheme_state.on_close(id);
++                scheme_handler.on_close(id);
++            }
++            RequestKind::OnDetach { id, pid } => {
++                // Advisory lock cleanup for detached processes.
++                // virtio-fsd doesn't implement inode(), so pass 0.
++                scheme_state.on_detach(id, 0, pid);
++            }
++            _ => continue,
++        }
++    }
++
++    log::info!("virtio-fsd: shutting down");
++    Ok(())
++}
+diff -ruN a/drivers/storage/virtio-fsd/src/scheme.rs b/drivers/storage/virtio-fsd/src/scheme.rs
+--- a/drivers/storage/virtio-fsd/src/scheme.rs
++++ b/drivers/storage/virtio-fsd/src/scheme.rs
+@@ -0,0 +1,905 @@
++//! Redox scheme implementation for virtio-fs.
++//!
++//! Maps Redox filesystem operations (SchemeSync trait) to FUSE operations
++//! via the FuseSession. This is how userspace programs on Redox access
++//! the shared host directory.
++//!
++//! Path resolution:
++//!   Redox open("/scheme/shared/foo/bar") → FUSE LOOKUP(root, "foo") → LOOKUP(foo, "bar")
++//!
++//! Handle tracking:
++//!   Each open file/directory gets a Redox handle ID mapped to:
++//!   - FUSE node ID (for getattr, read, etc.)
++//!   - FUSE file handle (from FUSE_OPEN/OPENDIR)
++//!   - Cached attributes
++//!   - Whether it's a directory
++
++use std::collections::BTreeMap;
++
++/// Upper bound for handle IDs. The kernel reserves the top 4096
++/// values of usize as error codes.
++const MAX_HANDLE_ID: usize = usize::MAX - 4096;
++
++use redox_scheme::scheme::SchemeSync;
++use redox_scheme::{CallerCtx, OpenResult};
++use syscall::data::{Stat, StatVfs};
++use syscall::dirent::{DirEntry as RedoxDirEntry, DirentBuf, DirentKind};
++use syscall::error::{
++    Error, Result, EACCES, EBADF, EBUSY, EEXIST, EINVAL, EIO, EISDIR, ELOOP, ENAMETOOLONG,
++    ENOENT, ENOMEM, ENOSPC, ENOSYS, ENOTDIR, ENOTEMPTY, EPERM, ERANGE,
++};
++use syscall::flag::{
++    EventFlags, O_ACCMODE, O_CREAT, O_DIRECTORY, O_EXCL, O_RDONLY, O_STAT, O_TRUNC, O_WRONLY,
++};
++use syscall::schemev2::NewFdFlags;
++
++use crate::fuse::{S_IFDIR, S_IFLNK, S_IFMT};
++use crate::session::{DirEntry, FuseSession};
++use crate::transport::FuseTransportError;
++
++// Linux open flag values (for FUSE translation)
++const LINUX_O_WRONLY: u32 = 1;
++const LINUX_O_RDWR: u32 = 2;
++const LINUX_O_CREAT: u32 = 0o100;
++const LINUX_O_EXCL: u32 = 0o200;
++const LINUX_O_TRUNC: u32 = 0o1000;
++const LINUX_O_APPEND: u32 = 0o2000;
++
++/// Convert Redox open flags to FUSE/Linux open flags.
++///
++/// Redox uses different flag values than Linux:
++///   Redox O_RDONLY = 0x0001_0000   Linux O_RDONLY = 0
++///   Redox O_WRONLY = 0x0002_0000   Linux O_WRONLY = 1
++///   Redox O_RDWR   = 0x0003_0000   Linux O_RDWR   = 2
++///   Redox O_CREAT  = 0x0200_0000   Linux O_CREAT  = 0o100
++///   Redox O_EXCL   = 0x0800_0000   Linux O_EXCL   = 0o200
++///   Redox O_TRUNC  = 0x0400_0000   Linux O_TRUNC  = 0o1000
++///
++/// FUSE passes these flags to the host virtiofsd which calls open() with
++/// Linux flags. Passing raw Redox flags causes EINVAL/ENOENT on the host.
++fn redox_to_fuse_flags(redox_flags: usize) -> u32 {
++    let mut fuse = 0u32;
++
++    // Access mode
++    let mode = redox_flags & O_ACCMODE;
++    if mode == O_WRONLY {
++        fuse |= LINUX_O_WRONLY;
++    } else if mode == (O_RDONLY | O_WRONLY) {
++        fuse |= LINUX_O_RDWR;
++    }
++    // O_RDONLY = 0 in Linux, no bit to set
++
++    // Creation / truncation flags
++    if redox_flags & O_CREAT != 0 {
++        fuse |= LINUX_O_CREAT;
++    }
++    if redox_flags & O_EXCL != 0 {
++        fuse |= LINUX_O_EXCL;
++    }
++    if redox_flags & O_TRUNC != 0 {
++        fuse |= LINUX_O_TRUNC;
++    }
++
++    fuse
++}
++
++/// Map a FUSE/Linux errno value (positive) to the corresponding Redox error.
++///
++/// FUSE error codes in the protocol are negative Linux errno values. The caller
++/// should pass the absolute value. Unrecognized codes fall back to EIO.
++fn fuse_error_to_redox(fuse_errno: i32) -> Error {
++    match fuse_errno {
++        1 => Error::new(EPERM),
++        2 => Error::new(ENOENT),
++        12 => Error::new(ENOMEM),
++        13 => Error::new(EACCES),
++        16 => Error::new(EBUSY),
++        17 => Error::new(EEXIST),
++        20 => Error::new(ENOTDIR),
++        21 => Error::new(EISDIR),
++        22 => Error::new(EINVAL),
++        28 => Error::new(ENOSPC),
++        34 => Error::new(ERANGE),
++        36 => Error::new(ENAMETOOLONG),
++        38 => Error::new(ENOSYS),
++        39 => Error::new(ENOTEMPTY),
++        40 => Error::new(ELOOP),
++        _ => Error::new(EIO),
++    }
++}
++
++/// Convert a `FuseTransportError` to a Redox `Error`, logging a warning.
++///
++/// For FUSE protocol errors, extracts the negative errno and maps it via
++/// `fuse_error_to_redox`. All other transport errors (DMA, short response,
++/// unexpected size) become EIO. Every conversion is logged at warn level.
++fn fuse_err(e: FuseTransportError) -> Error {
++    let err = match &e {
++        FuseTransportError::FuseError(neg_errno) => fuse_error_to_redox(-neg_errno),
++        _ => Error::new(EIO),
++    };
++    log::warn!("FUSE transport error: {} -> {:?}", e, err);
++    err
++}
++
++/// An open file or directory handle.
++struct Handle {
++    /// FUSE node ID.
++    nodeid: u64,
++    /// FUSE file handle (from OPEN/OPENDIR).
++    fh: u64,
++    /// Is this a directory?
++    is_dir: bool,
++    /// Whether this handle was opened with write access.
++    writable: bool,
++    /// Cached path (for fpath).
++    path: String,
++    /// Cached file size.
++    size: u64,
++    /// Cached mode (POSIX).
++    mode: u32,
++    /// Cached directory listing (lazily populated).
++    dir_entries: Option<Vec<DirEntry>>,
++}
++
++pub struct VirtioFsScheme {
++    session: FuseSession,
++    scheme_name: String,
++    next_id: usize,
++    handles: BTreeMap<usize, Handle>,
++}
++
++impl VirtioFsScheme {
++    pub fn new(session: FuseSession, scheme_name: String) -> Self {
++        Self {
++            session,
++            scheme_name,
++            next_id: 1,
++            handles: BTreeMap::new(),
++        }
++    }
++
++    /// Allocate the next handle ID, wrapping within the valid range
++    /// and skipping IDs that collide with open handles.
++    fn alloc_id(&mut self) -> usize {
++        loop {
++            let id = self.next_id;
++            if self.next_id >= MAX_HANDLE_ID {
++                self.next_id = 1;
++            } else {
++                self.next_id += 1;
++            }
++            if id >= 1 && id <= MAX_HANDLE_ID && !self.handles.contains_key(&id) {
++                return id;
++            }
++        }
++    }
++
++    /// Resolve a path relative to the FUSE root by walking LOOKUP.
++    ///
++    /// Follows symlinks transparently: after each LOOKUP, if the returned
++    /// node has `S_IFLNK` mode, calls FUSE_READLINK and continues resolution
++    /// from the symlink target. A hop counter prevents infinite loops.
++    fn resolve_path(&mut self, path: &str) -> Result<(u64, crate::fuse::FuseAttr)> {
++        self.resolve_path_hops(path, 40, true)
++    }
++
++    fn resolve_path_hops(
++        &mut self,
++        path: &str,
++        max_hops: u32,
++        follow_last: bool,
++    ) -> Result<(u64, crate::fuse::FuseAttr)> {
++        let path = path.trim_matches('/');
++
++        if path.is_empty() {
++            // Root node
++            let attr_out = self
++                .session
++                .getattr(1) // FUSE root nodeid is always 1
++                .map_err(fuse_err)?;
++            return Ok((1, attr_out.attr));
++        }
++
++        let mut current_nodeid: u64 = 1; // FUSE root
++        let mut hops_remaining = max_hops;
++
++        // Collect components so we can splice in symlink target components
++        let mut components: Vec<String> = path.split('/').map(|s| s.to_string()).collect();
++        let mut i = 0;
++
++        while i < components.len() {
++            let component = &components[i];
++            if component.is_empty() {
++                i += 1;
++                continue;
++            }
++
++            let entry = self
++                .session
++                .lookup(current_nodeid, component)
++                .map_err(fuse_err)?;
++
++            let is_last = i + 1 >= components.len();
++
++            // Check if this node is a symlink
++            if (entry.attr.mode & S_IFMT) == S_IFLNK {
++                // Final component + no-follow: return the symlink itself
++                if is_last && !follow_last {
++                    return Ok((entry.nodeid, entry.attr));
++                }
++
++                if hops_remaining == 0 {
++                    return Err(Error::new(ELOOP));
++                }
++                hops_remaining -= 1;
++
++                let target = self
++                    .session
++                    .readlink(entry.nodeid)
++                    .map_err(fuse_err)?;
++
++                // Remove the current component and splice in the target's components
++                components.remove(i);
++
++                let target_components: Vec<String> =
++                    target.split('/').map(|s| s.to_string()).collect();
++
++                if target.starts_with('/') {
++                    // Absolute symlink: restart from FUSE root
++                    current_nodeid = 1;
++                    // Replace everything up to this point with the target
++                    components.splice(0..i, target_components);
++                    i = 0;
++                } else {
++                    // Relative symlink: continue from current parent
++                    for (j, tc) in target_components.into_iter().enumerate() {
++                        components.insert(i + j, tc);
++                    }
++                    // Don't advance i — re-resolve from the first target component
++                }
++
++                continue;
++            }
++
++            current_nodeid = entry.nodeid;
++            i += 1;
++        }
++
++        // Get attributes of the final node
++        let attr_out = self
++            .session
++            .getattr(current_nodeid)
++            .map_err(fuse_err)?;
++
++        Ok((current_nodeid, attr_out.attr))
++    }
++}
++
++impl SchemeSync for VirtioFsScheme {
++    fn scheme_root(&mut self) -> Result<usize> {
++        // Open the root directory
++        let attr_out = self
++            .session
++            .getattr(1)
++            .map_err(fuse_err)?;
++
++        let dir_handle = self
++            .session
++            .opendir(1)
++            .map_err(fuse_err)?;
++
++        let id = self.alloc_id();
++        self.handles.insert(
++            id,
++            Handle {
++                nodeid: 1,
++                fh: dir_handle.fh,
++                is_dir: true,
++                writable: false,
++                path: String::new(),
++                size: attr_out.attr.size,
++                mode: attr_out.attr.mode,
++                dir_entries: None,
++            },
++        );
++
++        Ok(id)
++    }
++
++    fn openat(
++        &mut self,
++        dirfd: usize,
++        path: &str,
++        flags: usize,
++        _fcntl_flags: u32,
++        _ctx: &CallerCtx,
++    ) -> Result<OpenResult> {
++        log::debug!("openat: dirfd={}, path={:?}, flags={:#x}", dirfd, path, flags);
++        let path = path.trim_matches('/');
++
++        // Resolve the starting directory
++        let base_path = if let Some(handle) = self.handles.get(&dirfd) {
++            if path.starts_with('/') {
++                String::new() // absolute path, ignore dirfd
++            } else {
++                handle.path.clone()
++            }
++        } else {
++            String::new()
++        };
++
++        let full_path = if base_path.is_empty() {
++            path.to_string()
++        } else if path.is_empty() {
++            base_path
++        } else {
++            format!("{}/{}", base_path, path)
++        };
++
++        let access_mode = flags & O_ACCMODE;
++        let writable = access_mode == O_WRONLY || access_mode == (O_RDONLY | O_WRONLY);
++
++        // O_CREAT: create-if-not-exists
++        if flags & O_CREAT != 0 {
++            // Resolve parent directory and filename
++            let (parent_path, filename) = match full_path.rfind('/') {
++                Some(pos) => (&full_path[..pos], &full_path[pos + 1..]),
++                None => ("", full_path.as_str()),
++            };
++
++            let (parent_nodeid, _) = if parent_path.is_empty() {
++                let attr_out = self
++                    .session
++                    .getattr(1)
++                    .map_err(fuse_err)?;
++                (1u64, attr_out.attr)
++            } else {
++                self.resolve_path(parent_path)?
++            };
++
++            // Check if target already exists
++            let existing = self.resolve_path(&full_path);
++
++            if let Ok((nodeid, attr)) = existing {
++                if flags & O_EXCL != 0 {
++                    return Err(Error::new(EEXIST));
++                }
++
++                // File exists — open it (with O_TRUNC if requested)
++                let is_dir = (attr.mode & S_IFMT) == S_IFDIR;
++                if is_dir {
++                    let dir_handle = self
++                        .session
++                        .opendir(nodeid)
++                        .map_err(fuse_err)?;
++
++                    let id = self.alloc_id();
++                    self.handles.insert(
++                        id,
++                        Handle {
++                            nodeid,
++                            fh: dir_handle.fh,
++                            is_dir: true,
++                            writable: false,
++                            path: full_path,
++                            size: attr.size,
++                            mode: attr.mode,
++                            dir_entries: None,
++                        },
++                    );
++                    return Ok(OpenResult::ThisScheme {
++                        number: id,
++                        flags: NewFdFlags::POSITIONED,
++                    });
++                }
++
++                let fuse_flags = redox_to_fuse_flags(flags);
++                let file_handle = self
++                    .session
++                    .open(nodeid, fuse_flags)
++                    .map_err(fuse_err)?;
++
++                let id = self.alloc_id();
++                self.handles.insert(
++                    id,
++                    Handle {
++                        nodeid,
++                        fh: file_handle.fh,
++                        is_dir: false,
++                        writable,
++                        path: full_path,
++                        size: attr.size,
++                        mode: attr.mode,
++                        dir_entries: None,
++                    },
++                );
++                return Ok(OpenResult::ThisScheme {
++                    number: id,
++                    flags: NewFdFlags::POSITIONED,
++                });
++            }
++
++            // Target doesn't exist — create it
++            if flags & O_DIRECTORY != 0 {
++                // O_CREAT | O_DIRECTORY: create a directory (mkdir)
++                let entry = self
++                    .session
++                    .mkdir(parent_nodeid, filename, 0o755)
++                    .map_err(fuse_err)?;
++
++                let dir_handle = self
++                    .session
++                    .opendir(entry.nodeid)
++                    .map_err(fuse_err)?;
++
++                let id = self.alloc_id();
++                self.handles.insert(
++                    id,
++                    Handle {
++                        nodeid: entry.nodeid,
++                        fh: dir_handle.fh,
++                        is_dir: true,
++                        writable: false,
++                        path: full_path,
++                        size: entry.attr.size,
++                        mode: entry.attr.mode,
++                        dir_entries: None,
++                    },
++                );
++
++                return Ok(OpenResult::ThisScheme {
++                    number: id,
++                    flags: NewFdFlags::POSITIONED,
++                });
++            }
++
++            // Regular file creation: FUSE_CREATE (atomic create + open)
++            let fuse_flags = redox_to_fuse_flags(flags);
++            let (entry, open) = self
++                .session
++                .create(parent_nodeid, filename, fuse_flags, 0o644)
++                .map_err(fuse_err)?;
++
++            let id = self.alloc_id();
++            self.handles.insert(
++                id,
++                Handle {
++                    nodeid: entry.nodeid,
++                    fh: open.fh,
++                    is_dir: false,
++                    writable: true,
++                    path: full_path,
++                    size: entry.attr.size,
++                    mode: entry.attr.mode,
++                    dir_entries: None,
++                },
++            );
++
++            return Ok(OpenResult::ThisScheme {
++                number: id,
++                flags: NewFdFlags::POSITIONED,
++            });
++        }
++
++        // Regular open (no O_CREAT)
++        // For O_STAT, don't follow the final symlink component so that
++        // lstat() / symlink_metadata() returns the symlink's own attributes.
++        let follow_last = flags & O_STAT != O_STAT;
++        let (nodeid, attr) = self.resolve_path_hops(
++            &full_path,
++            40,
++            follow_last,
++        )?;
++        let is_dir = (attr.mode & S_IFMT) == S_IFDIR;
++
++        // Stat-only open doesn't need a FUSE file handle
++        if flags & O_STAT == O_STAT {
++            let id = self.alloc_id();
++            self.handles.insert(
++                id,
++                Handle {
++                    nodeid,
++                    fh: 0,
++                    is_dir,
++                    writable: false,
++                    path: full_path,
++                    size: attr.size,
++                    mode: attr.mode,
++                    dir_entries: None,
++                },
++            );
++
++            return Ok(OpenResult::ThisScheme {
++                number: id,
++                flags: NewFdFlags::POSITIONED,
++            });
++        }
++
++        if is_dir {
++            if flags & O_DIRECTORY != O_DIRECTORY && (flags & O_ACCMODE) != O_RDONLY {
++                return Err(Error::new(EISDIR));
++            }
++
++            let dir_handle = self
++                .session
++                .opendir(nodeid)
++                .map_err(fuse_err)?;
++
++            let id = self.alloc_id();
++            self.handles.insert(
++                id,
++                Handle {
++                    nodeid,
++                    fh: dir_handle.fh,
++                    is_dir: true,
++                    writable: false,
++                    path: full_path,
++                    size: attr.size,
++                    mode: attr.mode,
++                    dir_entries: None,
++                },
++            );
++
++            Ok(OpenResult::ThisScheme {
++                number: id,
++                flags: NewFdFlags::POSITIONED,
++            })
++        } else {
++            if flags & O_DIRECTORY == O_DIRECTORY {
++                return Err(Error::new(ENOTDIR));
++            }
++
++            let fuse_flags = redox_to_fuse_flags(flags);
++            let file_handle = self
++                .session
++                .open(nodeid, fuse_flags)
++                .map_err(fuse_err)?;
++
++            let id = self.alloc_id();
++            self.handles.insert(
++                id,
++                Handle {
++                    nodeid,
++                    fh: file_handle.fh,
++                    is_dir: false,
++                    writable,
++                    path: full_path,
++                    size: attr.size,
++                    mode: attr.mode,
++                    dir_entries: None,
++                },
++            );
++
++            Ok(OpenResult::ThisScheme {
++                number: id,
++                flags: NewFdFlags::POSITIONED,
++            })
++        }
++    }
++
++    fn read(
++        &mut self,
++        id: usize,
++        buf: &mut [u8],
++        offset: u64,
++        _fcntl_flags: u32,
++        _ctx: &CallerCtx,
++    ) -> Result<usize> {
++        log::debug!("read: handle={}, offset={}, size={}", id, offset, buf.len());
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++
++        if handle.is_dir {
++            return Err(Error::new(EISDIR));
++        }
++
++        let nodeid = handle.nodeid;
++        let fh = handle.fh;
++
++        let data = self
++            .session
++            .read(nodeid, fh, offset, buf.len() as u32)
++            .map_err(fuse_err)?;
++
++        let copy_len = data.len().min(buf.len());
++        buf[..copy_len].copy_from_slice(&data[..copy_len]);
++        Ok(copy_len)
++    }
++
++    fn write(
++        &mut self,
++        id: usize,
++        buf: &[u8],
++        offset: u64,
++        _fcntl_flags: u32,
++        _ctx: &CallerCtx,
++    ) -> Result<usize> {
++        log::debug!("write: handle={}, offset={}, size={}", id, offset, buf.len());
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++
++        if handle.is_dir {
++            return Err(Error::new(EISDIR));
++        }
++        if !handle.writable {
++            return Err(Error::new(EBADF));
++        }
++
++        let nodeid = handle.nodeid;
++        let fh = handle.fh;
++
++        let written = self
++            .session
++            .write(nodeid, fh, offset, buf)
++            .map_err(fuse_err)?;
++
++        // Update cached size if write extends beyond current end
++        if let Some(h) = self.handles.get_mut(&id) {
++            let new_end = offset + written as u64;
++            if new_end > h.size {
++                h.size = new_end;
++            }
++        }
++
++        Ok(written as usize)
++    }
++
++    fn ftruncate(&mut self, id: usize, len: u64, _ctx: &CallerCtx) -> Result<()> {
++        log::debug!("ftruncate: handle={}, len={}", id, len);
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++
++        if !handle.writable {
++            return Err(Error::new(EBADF));
++        }
++
++        let nodeid = handle.nodeid;
++        let fh = handle.fh;
++
++        let attr_out = self
++            .session
++            .truncate(nodeid, fh, len)
++            .map_err(fuse_err)?;
++
++        // Update cached size
++        if let Some(h) = self.handles.get_mut(&id) {
++            h.size = attr_out.attr.size;
++        }
++
++        Ok(())
++    }
++
++    fn fsize(&mut self, id: usize, _ctx: &CallerCtx) -> Result<u64> {
++        log::debug!("fsize: handle={}", id);
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++        let nodeid = handle.nodeid;
++
++        // Refresh attributes
++        let attr_out = self
++            .session
++            .getattr(nodeid)
++            .map_err(fuse_err)?;
++
++        // Update cached size
++        if let Some(h) = self.handles.get_mut(&id) {
++            h.size = attr_out.attr.size;
++        }
++
++        Ok(attr_out.attr.size)
++    }
++
++    fn fpath(&mut self, id: usize, buf: &mut [u8], _ctx: &CallerCtx) -> Result<usize> {
++        log::debug!("fpath: handle={}", id);
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++
++        let scheme_path = format!("/scheme/{}", self.scheme_name);
++        let full = if handle.path.is_empty() {
++            scheme_path
++        } else {
++            format!("{}/{}", scheme_path, handle.path)
++        };
++
++        let bytes = full.as_bytes();
++        let len = bytes.len().min(buf.len());
++        buf[..len].copy_from_slice(&bytes[..len]);
++        Ok(len)
++    }
++
++    fn fstat(&mut self, id: usize, stat: &mut Stat, _ctx: &CallerCtx) -> Result<()> {
++        log::debug!("fstat: handle={}", id);
++        let handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++        let nodeid = handle.nodeid;
++
++        let attr_out = self
++            .session
++            .getattr(nodeid)
++            .map_err(fuse_err)?;
++
++        let attr = &attr_out.attr;
++
++        // Redox Stat uses plain u64 for times, plus separate nsec u32 fields
++        stat.st_mode = attr.mode as u16;
++        stat.st_size = attr.size;
++        stat.st_blksize = attr.blksize;
++        stat.st_blocks = attr.blocks;
++        stat.st_nlink = attr.nlink;
++        stat.st_uid = attr.uid;
++        stat.st_gid = attr.gid;
++        stat.st_ino = attr.ino;
++        stat.st_atime = attr.atime;
++        stat.st_atime_nsec = attr.atimensec;
++        stat.st_mtime = attr.mtime;
++        stat.st_mtime_nsec = attr.mtimensec;
++        stat.st_ctime = attr.ctime;
++        stat.st_ctime_nsec = attr.ctimensec;
++
++        Ok(())
++    }
++
++    fn fstatvfs(&mut self, id: usize, stat: &mut StatVfs, _ctx: &CallerCtx) -> Result<()> {
++        log::debug!("fstatvfs: handle={}", id);
++        let _handle = self.handles.get(&id).ok_or(Error::new(EBADF))?;
++
++        let fsstat = self
++            .session
++            .statfs()
++            .map_err(fuse_err)?;
++
++        stat.f_bsize = fsstat.st.bsize;
++        stat.f_blocks = fsstat.st.blocks;
++        stat.f_bfree = fsstat.st.bfree;
++        stat.f_bavail = fsstat.st.bavail;
++
++        Ok(())
++    }
++
++    fn getdents<'buf>(
++        &mut self,
++        id: usize,
++        mut buf: DirentBuf<&'buf mut [u8]>,
++        opaque_offset: u64,
++    ) -> Result<DirentBuf<&'buf mut [u8]>> {
++        log::debug!("getdents: handle={}, opaque_offset={}", id, opaque_offset);
++        let handle = self.handles.get_mut(&id).ok_or(Error::new(EBADF))?;
++
++        if !handle.is_dir {
++            return Err(Error::new(ENOTDIR));
++        }
++
++        let nodeid = handle.nodeid;
++        let fh = handle.fh;
++
++        // Fetch directory entries if not cached or if offset is 0 (restart)
++        if handle.dir_entries.is_none() || opaque_offset == 0 {
++            let entries = self
++                .session
++                .readdir(nodeid, fh, 0, 32768)
++                .map_err(fuse_err)?;
++            handle.dir_entries = Some(entries);
++        }
++
++        if let Some(ref entries) = handle.dir_entries {
++            let start = opaque_offset as usize;
++
++            for (i, entry) in entries.iter().enumerate().skip(start) {
++                let kind = match entry.typ {
++                    4 => DirentKind::Directory,   // DT_DIR
++                    8 => DirentKind::Regular,     // DT_REG
++                    10 => DirentKind::Symlink,    // DT_LNK
++                    _ => DirentKind::Regular,
++                };
++
++                // DirentBuf.entry() takes a DirEntry struct
++                if buf
++                    .entry(RedoxDirEntry {
++                        inode: entry.ino,
++                        next_opaque_id: (i + 1) as u64,
++                        name: &entry.name,
++                        kind,
++                    })
++                    .is_err()
++                {
++                    break; // Buffer full
++                }
++            }
++        }
++
++        Ok(buf)
++    }
++
++    fn unlinkat(
++        &mut self,
++        fd: usize,
++        path: &str,
++        _flags: usize,
++        _ctx: &CallerCtx,
++    ) -> Result<()> {
++        log::debug!("unlinkat: fd={}, path={:?}", fd, path);
++        let path = path.trim_matches('/');
++
++        // Resolve base directory from fd handle
++        let base_path = if let Some(handle) = self.handles.get(&fd) {
++            handle.path.clone()
++        } else {
++            String::new()
++        };
++
++        let full_path = if base_path.is_empty() {
++            path.to_string()
++        } else if path.is_empty() {
++            return Err(Error::new(ENOENT));
++        } else {
++            format!("{}/{}", base_path, path)
++        };
++
++        // Resolve parent + filename
++        let (parent_path, filename) = match full_path.rfind('/') {
++            Some(pos) => (&full_path[..pos], &full_path[pos + 1..]),
++            None => ("", full_path.as_str()),
++        };
++
++        let (parent_nodeid, _) = if parent_path.is_empty() {
++            let attr_out = self
++                .session
++                .getattr(1)
++                .map_err(fuse_err)?;
++            (1u64, attr_out.attr)
++        } else {
++            self.resolve_path(parent_path)?
++        };
++
++        // Check if target is a directory or file
++        let (_, attr) = self.resolve_path(&full_path)?;
++        let is_dir = (attr.mode & S_IFMT) == S_IFDIR;
++
++        if is_dir {
++            self.session
++                .rmdir(parent_nodeid, filename)
++                .map_err(fuse_err)?;
++        } else {
++            self.session
++                .unlink(parent_nodeid, filename)
++                .map_err(fuse_err)?;
++        }
++
++        Ok(())
++    }
++
++    fn fevent(&mut self, id: usize, _flags: EventFlags, _ctx: &CallerCtx) -> Result<EventFlags> {
++        if let Some(handle) = self.handles.get(&id) {
++            let mut events = EventFlags::EVENT_READ;
++            if handle.writable {
++                events |= EventFlags::EVENT_WRITE;
++            }
++            Ok(events)
++        } else {
++            Err(Error::new(EBADF))
++        }
++    }
++
++    fn on_close(&mut self, id: usize) {
++        log::debug!("on_close: handle={}", id);
++        if let Some(handle) = self.handles.remove(&id) {
++            log::debug!(
++                "on_close: handle={}, nodeid={}, is_dir={}, writable={}",
++                id, handle.nodeid, handle.is_dir, handle.writable
++            );
++            if handle.fh != 0 {
++                // Flush writable file handles before release to ensure
++                // the host pushes dirty pages to stable storage.
++                if handle.writable && !handle.is_dir {
++                    if let Err(e) = self.session.flush(handle.nodeid, handle.fh) {
++                        log::warn!(
++                            "on_close: flush failed for handle={}, nodeid={}: {}",
++                            id, handle.nodeid, e
++                        );
++                    }
++                }
++
++                if handle.is_dir {
++                    let _ = self.session.releasedir(handle.nodeid, handle.fh);
++                } else {
++                    let _ = self.session.release(handle.nodeid, handle.fh);
++                }
++            }
++        }
++    }
++}
+diff -ruN a/drivers/storage/virtio-fsd/src/session.rs b/drivers/storage/virtio-fsd/src/session.rs
+--- a/drivers/storage/virtio-fsd/src/session.rs
++++ b/drivers/storage/virtio-fsd/src/session.rs
+@@ -0,0 +1,780 @@
++//! FUSE session management.
++//!
++//! Manages the FUSE session lifecycle and provides typed operations over the
++//! raw virtqueue transport, which owns and recycles two pre-allocated DMA buffers.
++//!
++//! ## DMA buffer ownership
++//!
++//! Two DMA buffers are allocated once during [`FuseSession::init`] and reused
++//! for every subsequent FUSE operation. Their sizes are rounded to power-of-two
++//! page counts as defense in depth against the fixed kernel buddy allocator bug
++//! (see transport.rs module docs). Each request transfers both owners to the
++//! queue and recovers them from its completion before reusing the memory.
++//!
++//! - The request buffer holds outgoing headers, args and write payloads.
++//!   Sized to fit a FUSE_WRITE with `MAX_IO_SIZE` bytes of data.
++//! - The response buffer holds incoming headers and read payloads.
++//!   Sized to fit a FUSE_READ returning `MAX_IO_SIZE` bytes.
++//!
++//! Per-operation descriptor sizes are controlled via `Buffer::new_sized`,
++//! so virtiofsd sees exactly the right length for each request — no
++//! over-reading on FUSE_READ, no wasted I/O.
++
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::Arc;
++
++use virtio_core::transport::Queue;
++
++use crate::fuse::*;
++use crate::transport::*;
++
++/// A FUSE session over a virtio-fs request queue.
++///
++/// All methods take `&mut self` because they write into the shared DMA
++/// buffers. The session is used single-threaded from the scheme event loop.
++pub struct FuseSession {
++    transport: FuseTransport,
++    unique_counter: AtomicU64,
++    max_readahead: u32,
++    max_write: u32,
++    /// Effective maximum I/O size per FUSE request, respecting both the
++    /// host-negotiated max_write and the pre-allocated DMA buffer limit.
++    effective_max_io: usize,
++}
++
++impl FuseSession {
++    /// Initialize a FUSE session with the host virtiofsd.
++    ///
++    /// Allocates two DMA buffers that are reused for the lifetime of the
++    /// driver. Buffer sizes are rounded to power-of-two page counts as defense
++    /// in depth against the fixed kernel phys_contiguous bug.
++    /// The FUSE_INIT handshake itself uses these buffers.
++    pub fn init(queue: Arc<Queue>) -> Result<Self, FuseTransportError> {
++        let unique_counter = AtomicU64::new(1);
++
++        // Pre-allocate DMA buffers at maximum sizes.
++        //
++        // Request: header(40) + largest args (FuseWriteIn=40) + MAX_IO_SIZE
++        // Response: header(16) + MAX_IO_SIZE
++        //
++        // Both capacities are rounded up to power-of-two page counts by the
++        // transport and retained across every request/response completion.
++        let req_buf_size = core::mem::size_of::<FuseInHeader>()
++            + core::mem::size_of::<FuseWriteIn>()
++            + MAX_IO_SIZE;
++        let resp_buf_size = core::mem::size_of::<FuseOutHeader>() + MAX_IO_SIZE;
++
++        let mut transport = FuseTransport::new(queue, req_buf_size, resp_buf_size)?;
++
++        // Send FUSE_INIT
++        let init_in = FuseInitIn {
++            major: FUSE_KERNEL_VERSION,
++            minor: FUSE_KERNEL_MINOR_VERSION,
++            max_readahead: 1024 * 1024, // 1 MiB
++            flags: 0,
++            flags2: 0,
++            unused: [0; 11],
++        };
++
++        let unique = unique_counter.fetch_add(1, Ordering::Relaxed);
++        let req = build_request_with_args(
++            FuseOpcode::Init as u32,
++            0,
++            unique,
++            &init_in,
++            None,
++        );
++
++        let resp = transport.exchange(&req, META_RESPONSE)?;
++
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseInitOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        let init_out = unsafe { *(body.as_ptr() as *const FuseInitOut) };
++
++        log::info!(
++            "virtio-fsd: FUSE init: version {}.{}, max_readahead={}, max_write={}",
++            init_out.major,
++            init_out.minor,
++            init_out.max_readahead,
++            init_out.max_write
++        );
++
++        let effective_max_io = (init_out.max_write as usize).min(MAX_IO_SIZE);
++
++        if init_out.max_write as usize > MAX_IO_SIZE {
++            log::warn!(
++                "virtio-fsd: negotiated max_write ({}) exceeds buffer size ({}), capping at {}",
++                init_out.max_write,
++                MAX_IO_SIZE,
++                effective_max_io
++            );
++        }
++
++        log::info!(
++            "virtio-fsd: effective_max_io={} bytes",
++            effective_max_io
++        );
++
++        Ok(Self {
++            transport,
++            unique_counter,
++            max_readahead: init_out.max_readahead,
++            max_write: init_out.max_write,
++            effective_max_io,
++        })
++    }
++
++    fn next_unique(&self) -> u64 {
++        self.unique_counter.fetch_add(1, Ordering::Relaxed)
++    }
++
++    /// Send a serialized request, expecting a metadata-sized response.
++    fn meta_exchange(&mut self, req: &[u8]) -> Result<Vec<u8>, FuseTransportError> {
++        self.transport.exchange(req, META_RESPONSE)
++    }
++
++    /// Copy a serialized request into the request DMA buffer and send it,
++    /// expecting a data-sized response. The response descriptor is sized to
++    /// exactly `header + data_size` so virtiofsd reads the right amount.
++    fn data_exchange(
++        &mut self,
++        req: &[u8],
++        data_size: usize,
++    ) -> Result<Vec<u8>, FuseTransportError> {
++        let resp_len = core::mem::size_of::<FuseOutHeader>()
++            .checked_add(data_size)
++            .ok_or(FuseTransportError::RequestTooLarge(data_size))?;
++        self.transport.exchange(req, resp_len)
++    }
++
++    /// Copy a large request (with write data) into the request DMA buffer
++    /// and send it, expecting a metadata-sized response.
++    fn write_exchange(&mut self, req: &[u8]) -> Result<Vec<u8>, FuseTransportError> {
++        self.transport.exchange(req, META_RESPONSE)
++    }
++
++    /// FUSE_LOOKUP: resolve a name in a directory to a node + attributes.
++    pub fn lookup(&mut self, parent: u64, name: &str) -> Result<FuseEntryOut, FuseTransportError> {
++        let req = build_request(
++            FuseOpcode::Lookup as u32,
++            parent,
++            self.next_unique(),
++            &[],
++            Some(name.as_bytes()),
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseEntryOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseEntryOut) })
++    }
++
++    /// FUSE_GETATTR: get attributes of a node.
++    pub fn getattr(&mut self, nodeid: u64) -> Result<FuseAttrOut, FuseTransportError> {
++        let args = FuseGetattrIn {
++            getattr_flags: 0,
++            dummy: 0,
++            fh: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Getattr as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseAttrOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseAttrOut) })
++    }
++
++    /// FUSE_OPEN: open a file (returns a file handle).
++    pub fn open(&mut self, nodeid: u64, flags: u32) -> Result<FuseOpenOut, FuseTransportError> {
++        let args = FuseOpenIn {
++            flags,
++            open_flags: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Open as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseOpenOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseOpenOut) })
++    }
++
++    /// FUSE_OPENDIR: open a directory (returns a file handle).
++    pub fn opendir(&mut self, nodeid: u64) -> Result<FuseOpenOut, FuseTransportError> {
++        let args = FuseOpenIn {
++            flags: 0,
++            open_flags: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Opendir as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseOpenOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseOpenOut) })
++    }
++
++    /// FUSE_READ: read data from an open file.
++    ///
++    /// If the requested size exceeds `effective_max_io`, the read is split
++    /// into multiple FUSE_READ operations. Results are concatenated. A short
++    /// read (fewer bytes than requested) terminates chunking early.
++    pub fn read(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        offset: u64,
++        size: u32,
++    ) -> Result<Vec<u8>, FuseTransportError> {
++        let total = size as usize;
++
++        // Fast path: single request fits in one chunk
++        if total <= self.effective_max_io {
++            return self.read_single(nodeid, fh, offset, size);
++        }
++
++        // Chunked read
++        let mut result = Vec::with_capacity(total);
++        let mut current_offset = offset;
++        let mut remaining = total;
++
++        while remaining > 0 {
++            let chunk_size = remaining.min(self.effective_max_io) as u32;
++            let chunk = self.read_single(nodeid, fh, current_offset, chunk_size)?;
++            let got = chunk.len();
++            result.extend_from_slice(&chunk);
++            current_offset += got as u64;
++            remaining -= got;
++
++            // Short read means EOF or end of data
++            if got < chunk_size as usize {
++                break;
++            }
++        }
++
++        Ok(result)
++    }
++
++    /// Issue a single FUSE_READ (no chunking). Size must fit in effective_max_io.
++    fn read_single(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        offset: u64,
++        size: u32,
++    ) -> Result<Vec<u8>, FuseTransportError> {
++        let args = FuseReadIn {
++            fh,
++            offset,
++            size,
++            read_flags: 0,
++            lock_owner: 0,
++            flags: 0,
++            padding: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Read as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.data_exchange(&req, size as usize)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(response_body(&resp).to_vec())
++    }
++
++    /// FUSE_READDIR: read directory entries.
++    pub fn readdir(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        offset: u64,
++        size: u32,
++    ) -> Result<Vec<DirEntry>, FuseTransportError> {
++        let args = FuseReadIn {
++            fh,
++            offset,
++            size,
++            read_flags: 0,
++            lock_owner: 0,
++            flags: 0,
++            padding: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Readdir as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.data_exchange(&req, size as usize)?;
++        let _hdr = parse_response_header(&resp)?;
++        parse_dirents(response_body(&resp))
++    }
++
++    /// FUSE_RELEASE: close an open file handle.
++    pub fn release(&mut self, nodeid: u64, fh: u64) -> Result<(), FuseTransportError> {
++        let args = FuseReleaseIn {
++            fh,
++            flags: 0,
++            release_flags: 0,
++            lock_owner: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Release as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(())
++    }
++
++    /// FUSE_RELEASEDIR: close an open directory handle.
++    pub fn releasedir(&mut self, nodeid: u64, fh: u64) -> Result<(), FuseTransportError> {
++        let args = FuseReleaseIn {
++            fh,
++            flags: 0,
++            release_flags: 0,
++            lock_owner: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Releasedir as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(())
++    }
++
++    /// FUSE_WRITE: write data to an open file.
++    ///
++    /// If the data exceeds `effective_max_io`, the write is split into
++    /// multiple FUSE_WRITE operations, advancing the offset after each chunk.
++    /// A short write (fewer bytes than the chunk) terminates chunking early.
++    /// Returns the total number of bytes written.
++    pub fn write(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        offset: u64,
++        data: &[u8],
++    ) -> Result<u32, FuseTransportError> {
++        // Fast path: single request fits in one chunk
++        if data.len() <= self.effective_max_io {
++            return self.write_single(nodeid, fh, offset, data);
++        }
++
++        // Chunked write
++        let mut total_written: u32 = 0;
++        let mut current_offset = offset;
++        let mut remaining = data;
++
++        while !remaining.is_empty() {
++            let chunk_size = remaining.len().min(self.effective_max_io);
++            let chunk = &remaining[..chunk_size];
++            let written = self.write_single(nodeid, fh, current_offset, chunk)?;
++            total_written += written;
++            current_offset += written as u64;
++            remaining = &remaining[chunk_size..];
++
++            // Short write means host couldn't accept the full chunk
++            if (written as usize) < chunk_size {
++                break;
++            }
++        }
++
++        Ok(total_written)
++    }
++
++    /// Issue a single FUSE_WRITE (no chunking). Data must fit in effective_max_io.
++    fn write_single(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        offset: u64,
++        data: &[u8],
++    ) -> Result<u32, FuseTransportError> {
++        let args = FuseWriteIn {
++            fh,
++            offset,
++            size: data.len() as u32,
++            write_flags: 0,
++            lock_owner: 0,
++            flags: 0,
++            padding: 0,
++        };
++
++        let req = build_request_with_data(
++            FuseOpcode::Write as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            data,
++        );
++
++        let resp = self.write_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseWriteOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        let write_out = unsafe { *(body.as_ptr() as *const FuseWriteOut) };
++        Ok(write_out.size)
++    }
++
++    /// FUSE_CREATE: atomically create and open a file.
++    ///
++    /// Returns (FuseEntryOut, FuseOpenOut) — the new node's attributes and
++    /// file handle. On Redox, this is triggered by `openat` with O_CREAT.
++    pub fn create(
++        &mut self,
++        parent: u64,
++        name: &str,
++        flags: u32,
++        mode: u32,
++    ) -> Result<(FuseEntryOut, FuseOpenOut), FuseTransportError> {
++        let args = FuseCreateIn {
++            flags,
++            mode,
++            umask: 0o022,
++            open_flags: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Create as u32,
++            parent,
++            self.next_unique(),
++            &args,
++            Some(name.as_bytes()),
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        let entry_size = core::mem::size_of::<FuseEntryOut>();
++        let open_size = core::mem::size_of::<FuseOpenOut>();
++
++        if body.len() < entry_size + open_size {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        let entry = unsafe { *(body.as_ptr() as *const FuseEntryOut) };
++        let open = unsafe { *(body[entry_size..].as_ptr() as *const FuseOpenOut) };
++
++        Ok((entry, open))
++    }
++
++    /// FUSE_MKDIR: create a directory.
++    pub fn mkdir(
++        &mut self,
++        parent: u64,
++        name: &str,
++        mode: u32,
++    ) -> Result<FuseEntryOut, FuseTransportError> {
++        let args = FuseMkdirIn {
++            mode,
++            umask: 0o022,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Mkdir as u32,
++            parent,
++            self.next_unique(),
++            &args,
++            Some(name.as_bytes()),
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseEntryOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseEntryOut) })
++    }
++
++    /// FUSE_UNLINK: remove a file.
++    pub fn unlink(&mut self, parent: u64, name: &str) -> Result<(), FuseTransportError> {
++        let req = build_request(
++            FuseOpcode::Unlink as u32,
++            parent,
++            self.next_unique(),
++            &[],
++            Some(name.as_bytes()),
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(())
++    }
++
++    /// FUSE_RMDIR: remove a directory.
++    pub fn rmdir(&mut self, parent: u64, name: &str) -> Result<(), FuseTransportError> {
++        let req = build_request(
++            FuseOpcode::Rmdir as u32,
++            parent,
++            self.next_unique(),
++            &[],
++            Some(name.as_bytes()),
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(())
++    }
++
++    /// FUSE_SETATTR with FATTR_SIZE: truncate a file to a given length.
++    pub fn truncate(
++        &mut self,
++        nodeid: u64,
++        fh: u64,
++        size: u64,
++    ) -> Result<FuseAttrOut, FuseTransportError> {
++        let args = FuseSetattrIn {
++            valid: FATTR_SIZE | FATTR_FH,
++            padding: 0,
++            fh,
++            size,
++            lock_owner: 0,
++            atime: 0,
++            mtime: 0,
++            ctime: 0,
++            atimensec: 0,
++            mtimensec: 0,
++            ctimensec: 0,
++            mode: 0,
++            unused4: 0,
++            uid: 0,
++            gid: 0,
++            unused5: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Setattr as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseAttrOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseAttrOut) })
++    }
++
++    /// FUSE_READLINK: read the target of a symbolic link.
++    ///
++    /// The response body is the raw symlink target path (no null terminator,
++    /// no structured header — just the path bytes).
++    pub fn readlink(&mut self, nodeid: u64) -> Result<String, FuseTransportError> {
++        let req = build_request(
++            FuseOpcode::Readlink as u32,
++            nodeid,
++            self.next_unique(),
++            &[],
++            None,
++        );
++
++        // Symlink targets can be up to PATH_MAX (4096) bytes
++        let resp = self.data_exchange(&req, 4096)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        String::from_utf8(body.to_vec())
++            .map_err(|_| FuseTransportError::UnexpectedSize)
++    }
++
++    /// FUSE_SYMLINK: create a symbolic link.
++    ///
++    /// Creates a symlink named `name` in directory `parent` pointing to `target`.
++    /// The FUSE protocol packs the body as `name\0target\0` (name first, then
++    /// linkname/target).
++    pub fn symlink(
++        &mut self,
++        parent: u64,
++        name: &str,
++        target: &str,
++    ) -> Result<FuseEntryOut, FuseTransportError> {
++        // FUSE_SYMLINK body: name\0target\0
++        // The header nodeid is the parent directory.
++        let mut body = Vec::with_capacity(name.len() + 1 + target.len() + 1);
++        body.extend_from_slice(name.as_bytes());
++        body.push(0);
++        body.extend_from_slice(target.as_bytes());
++        body.push(0);
++
++        let req = build_request(
++            FuseOpcode::Symlink as u32,
++            parent,
++            self.next_unique(),
++            &body,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseEntryOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseEntryOut) })
++    }
++
++    /// FUSE_FLUSH: flush pending writes for a file handle.
++    ///
++    /// Sent before FUSE_RELEASE to ensure the host flushes dirty pages
++    /// to stable storage. Only meaningful for writable file handles.
++    pub fn flush(&mut self, nodeid: u64, fh: u64) -> Result<(), FuseTransportError> {
++        let args = FuseFlushIn {
++            fh,
++            unused: 0,
++            padding: 0,
++            lock_owner: 0,
++        };
++
++        let req = build_request_with_args(
++            FuseOpcode::Flush as u32,
++            nodeid,
++            self.next_unique(),
++            &args,
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        Ok(())
++    }
++
++    /// FUSE_STATFS: get filesystem statistics.
++    pub fn statfs(&mut self) -> Result<FuseStatfsOut, FuseTransportError> {
++        let req = build_request(
++            FuseOpcode::Statfs as u32,
++            1,
++            self.next_unique(),
++            &[],
++            None,
++        );
++
++        let resp = self.meta_exchange(&req)?;
++        let _hdr = parse_response_header(&resp)?;
++        let body = response_body(&resp);
++
++        if body.len() < core::mem::size_of::<FuseStatfsOut>() {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++
++        Ok(unsafe { *(body.as_ptr() as *const FuseStatfsOut) })
++    }
++}
++
++/// Parsed directory entry.
++#[derive(Debug, Clone)]
++pub struct DirEntry {
++    pub ino: u64,
++    pub off: u64,
++    pub typ: u32,
++    pub name: String,
++}
++
++/// Parse FUSE_READDIR response body into directory entries.
++fn parse_dirents(data: &[u8]) -> Result<Vec<DirEntry>, FuseTransportError> {
++    let mut entries = Vec::new();
++    let mut offset = 0;
++    let dirent_size = core::mem::size_of::<FuseDirent>();
++
++    while offset + dirent_size <= data.len() {
++        let dirent = unsafe { &*(data[offset..].as_ptr() as *const FuseDirent) };
++
++        let name_start = offset + dirent_size;
++        let name_end = name_start + dirent.namelen as usize;
++
++        if name_end > data.len() {
++            break;
++        }
++
++        let name = String::from_utf8_lossy(&data[name_start..name_end]).to_string();
++
++        entries.push(DirEntry {
++            ino: dirent.ino,
++            off: dirent.off,
++            typ: dirent.typ,
++            name,
++        });
++
++        offset += fuse_dirent_size(dirent.namelen as usize);
++    }
++
++    Ok(entries)
++}
+diff -ruN a/drivers/storage/virtio-fsd/src/transport.rs b/drivers/storage/virtio-fsd/src/transport.rs
+--- a/drivers/storage/virtio-fsd/src/transport.rs
++++ b/drivers/storage/virtio-fsd/src/transport.rs
+@@ -0,0 +1,272 @@
++//! FUSE-over-virtqueue transport layer.
++//!
++//! Sends FUSE requests via the virtio request queue and receives FUSE responses.
++//! The virtio-fs device has two queue types:
++//!   - Queue 0: hiprio (for FUSE_FORGET, FUSE_BATCH_FORGET — no response expected)
++//!   - Queues 1..N: request queues (normal FUSE request/response pairs)
++//!
++//! Each request is a chain of descriptors:
++//!   [request header + args] → [response header + data (WRITE_ONLY)]
++//!
++//! ## Response buffer sizing
++//!
++//! virtiofsd uses the response descriptor size to decide how many bytes to
++//! `preadv2()` from the host file for FUSE_READ. We use `Buffer::new_sized`
++//! to set exact descriptor sizes even though the underlying DMA buffer may
++//! be larger. This avoids over-reading while reusing pre-allocated memory.
++//!
++//! ## DMA buffer strategy
++//!
++//! Two DMA buffers are pre-allocated once during FUSE session init and reused
++//! for every request. Buffer sizes are rounded up to a power-of-two number
++//! of pages as defense in depth against the kernel buddy allocator bug
++//! described below.
++//!
++//! ### Kernel bug: non-power-of-two phys_contiguous deallocation (FIXED)
++//!
++//! **Status:** Fixed upstream: `allocate_frames` returns excess buddy frames
++//! immediately, and `deallocate_contiguous` frees exact ranges as buddy blocks.
++//! `round_to_p2_pages` is retained as defense in depth — drivers should not
++//! depend on kernel correctness for DMA safety.
++//!
++//! The original bug: `zeroed_phys_contiguous` allocated 2^order pages via
++//! `allocate_p2frame(order)` but only initialized `span.count` pages with
++//! `RC_USED_NOT_FREE` refcount. Excess pages retained zeroed PageInfo,
++//! causing buddy allocator corruption during merge on deallocation.
++
++use std::sync::Arc;
++
++use common::dma::Dma;
++use virtio_core::spec::{Buffer, ChainBuilder, DescriptorFlags};
++use virtio_core::transport::Queue;
++
++use crate::fuse::{FuseInHeader, FuseOutHeader};
++
++/// Response buffer size for metadata operations (LOOKUP, GETATTR, OPEN, etc.).
++pub const META_RESPONSE: usize = 4096;
++
++/// Page size (4 KiB on x86_64). Must match the kernel's PAGE_SIZE.
++const PAGE_SIZE: usize = 4096;
++
++/// Maximum I/O payload for pre-allocated DMA buffers (1 MiB).
++///
++/// Covers the common case where virtiofsd negotiates max_readahead and
++/// max_write ≤ 1 MiB. Operations with payloads exceeding this are rejected.
++pub const MAX_IO_SIZE: usize = 1024 * 1024;
++
++/// Round a byte size up to a power-of-two number of pages.
++///
++/// Retained as defense in depth against the fixed kernel buddy allocator bug
++/// described above, so the DMA allocation never depends on excess-page handling.
++fn round_to_p2_pages(size: usize) -> usize {
++    let pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
++    pages.next_power_of_two() * PAGE_SIZE
++}
++
++/// Allocate a DMA buffer with a power-of-two page count.
++///
++/// The actual usable capacity may be larger than `size`.
++fn alloc_dma_buffer(size: usize) -> Result<Dma<[u8]>, FuseTransportError> {
++    let aligned_size = round_to_p2_pages(size);
++    let buf = unsafe {
++        Dma::<[u8]>::zeroed_slice(aligned_size)
++            .map_err(|_| FuseTransportError::DmaAlloc)?
++            .assume_init()
++    };
++    Ok(buf)
++}
++
++/// Sequential request queue with two reusable DMA owners.
++///
++/// The pair is absent only while the queue owns it. Each completion returns the
++/// same allocations, before response validation can fail or another request runs.
++pub struct FuseTransport {
++    queue: Arc<Queue>,
++    buffers: Option<(Dma<[u8]>, Dma<[u8]>)>,
++}
++
++impl FuseTransport {
++    pub fn new(
++        queue: Arc<Queue>,
++        req_capacity: usize,
++        resp_capacity: usize,
++    ) -> Result<Self, FuseTransportError> {
++        Ok(Self {
++            queue,
++            buffers: Some((
++                alloc_dma_buffer(req_capacity)?,
++                alloc_dma_buffer(resp_capacity)?,
++            )),
++        })
++    }
++
++    /// Send a request without allocating or copying additional DMA storage.
++    /// `resp_len` is the exact writable descriptor size, including FuseOutHeader.
++    pub fn exchange(
++        &mut self,
++        req: &[u8],
++        resp_len: usize,
++    ) -> Result<Vec<u8>, FuseTransportError> {
++        let (req_buf, resp_buf) = self.buffers.as_mut().expect("DMA buffers in flight");
++        if req.len() > req_buf.len() {
++            return Err(FuseTransportError::RequestTooLarge(req.len()));
++        }
++        if resp_len > resp_buf.len() {
++            return Err(FuseTransportError::RequestTooLarge(resp_len));
++        }
++        req_buf[..req.len()].copy_from_slice(req);
++
++        let (req_buf, resp_buf) = self.buffers.take().expect("DMA buffers in flight");
++        let chain = ChainBuilder::new()
++            .chain(Buffer::new_sized(req_buf, req.len()))
++            .chain(Buffer::new_sized(resp_buf, resp_len).flags(DescriptorFlags::WRITE_ONLY))
++            .build();
++
++        let (written, [req_buf, resp_buf]) =
++            futures::executor::block_on(self.queue.send(chain)).into_parts();
++        // Retirement proves the device no longer accesses either allocation.
++        // Restore both owners even when the completion reports malformed data.
++        self.buffers = Some((req_buf.into_inner(), resp_buf.into_inner()));
++        let written = written as usize;
++        if written > resp_len {
++            return Err(FuseTransportError::UnexpectedSize);
++        }
++        if written < core::mem::size_of::<FuseOutHeader>() {
++            return Err(FuseTransportError::ShortResponse(written));
++        }
++
++        let (_, resp_buf) = self.buffers.as_ref().expect("DMA buffers not retired");
++        Ok(resp_buf[..written].to_vec())
++    }
++}
++
++/// Build a FUSE request with typed args struct AND trailing data (for FUSE_WRITE).
++pub fn build_request_with_data<T: Sized>(
++    opcode: u32,
++    nodeid: u64,
++    unique: u64,
++    args: &T,
++    data: &[u8],
++) -> Vec<u8> {
++    let hdr_size = core::mem::size_of::<FuseInHeader>();
++    let args_size = core::mem::size_of::<T>();
++    let total_len = hdr_size + args_size + data.len();
++
++    let header = FuseInHeader {
++        len: total_len as u32,
++        opcode,
++        unique,
++        nodeid,
++        uid: 0,
++        gid: 0,
++        pid: 0,
++        total_extlen: 0,
++        padding: 0,
++    };
++
++    let mut buf = Vec::with_capacity(total_len);
++
++    let hdr_bytes =
++        unsafe { core::slice::from_raw_parts(&header as *const _ as *const u8, hdr_size) };
++    buf.extend_from_slice(hdr_bytes);
++
++    let args_bytes =
++        unsafe { core::slice::from_raw_parts(args as *const T as *const u8, args_size) };
++    buf.extend_from_slice(args_bytes);
++
++    buf.extend_from_slice(data);
++
++    buf
++}
++
++/// Parse a FUSE response header from raw bytes.
++pub fn parse_response_header(data: &[u8]) -> Result<FuseOutHeader, FuseTransportError> {
++    if data.len() < core::mem::size_of::<FuseOutHeader>() {
++        return Err(FuseTransportError::ShortResponse(data.len()));
++    }
++
++    let header = unsafe { *(data.as_ptr() as *const FuseOutHeader) };
++
++    if header.error < 0 {
++        return Err(FuseTransportError::FuseError(header.error));
++    }
++
++    Ok(header)
++}
++
++/// Extract the response body (after the FuseOutHeader).
++pub fn response_body(data: &[u8]) -> &[u8] {
++    let hdr_size = core::mem::size_of::<FuseOutHeader>();
++    if data.len() > hdr_size {
++        &data[hdr_size..]
++    } else {
++        &[]
++    }
++}
++
++/// Build a FUSE request buffer: header + args + optional name (null-terminated).
++pub fn build_request(
++    opcode: u32,
++    nodeid: u64,
++    unique: u64,
++    args: &[u8],
++    name: Option<&[u8]>,
++) -> Vec<u8> {
++    let hdr_size = core::mem::size_of::<FuseInHeader>();
++    let name_len = name.map(|n| n.len() + 1).unwrap_or(0); // +1 for null terminator
++    let total_len = hdr_size + args.len() + name_len;
++
++    let header = FuseInHeader {
++        len: total_len as u32,
++        opcode,
++        unique,
++        nodeid,
++        uid: 0,
++        gid: 0,
++        pid: 0,
++        total_extlen: 0,
++        padding: 0,
++    };
++
++    let mut buf = Vec::with_capacity(total_len);
++
++    let hdr_bytes =
++        unsafe { core::slice::from_raw_parts(&header as *const _ as *const u8, hdr_size) };
++    buf.extend_from_slice(hdr_bytes);
++    buf.extend_from_slice(args);
++
++    if let Some(name) = name {
++        buf.extend_from_slice(name);
++        buf.push(0); // null terminator
++    }
++
++    buf
++}
++
++/// Build a FUSE request with typed args struct.
++pub fn build_request_with_args<T: Sized>(
++    opcode: u32,
++    nodeid: u64,
++    unique: u64,
++    args: &T,
++    name: Option<&[u8]>,
++) -> Vec<u8> {
++    let args_bytes = unsafe {
++        core::slice::from_raw_parts(args as *const T as *const u8, core::mem::size_of::<T>())
++    };
++    build_request(opcode, nodeid, unique, args_bytes, name)
++}
++
++#[derive(Debug, thiserror::Error)]
++pub enum FuseTransportError {
++    #[error("failed to allocate DMA buffer")]
++    DmaAlloc,
++    #[error("response too short: {0} bytes")]
++    ShortResponse(usize),
++    #[error("FUSE error: {0}")]
++    FuseError(i32),
++    #[error("unexpected response size")]
++    UnexpectedSize,
++    #[error("request too large for pre-allocated buffer ({0} bytes)")]
++    RequestTooLarge(usize),
++}
+diff -ruN a/drivers/usb/xhcid/drivers.toml b/drivers/usb/xhcid/drivers.toml
+--- a/drivers/usb/xhcid/drivers.toml
++++ b/drivers/usb/xhcid/drivers.toml
+@@ -9,13 +9,13 @@
+ name = "USB HUB"
+ class = 9 # HUB class
+ subclass = -1
+-command = ["usbhubd", "$SCHEME", "$PORT", "$IF_NUM"]
++command = ["/scheme/initfs/lib/drivers/usbhubd", "$SCHEME", "$PORT", "$IF_NUM"]
+ 
+ [[drivers]]
+ name = "USB HID"
+ class = 3 # HID class
+ subclass = -1
+-command = ["usbhidd", "$SCHEME", "$PORT", "$IF_NUM"]
++command = ["/scheme/initfs/lib/drivers/usbhidd", "$SCHEME", "$PORT", "$IF_NUM"]
+ 
+ [[drivers]]
+ name = "USB HID Xbox 360"
+@@ -25,4 +25,4 @@
+ ids = { 0x045e = [
+     0x028e # Xbox 360 controller
+ ] }
+-command = ["usbhidd", "$SCHEME", "$PORT", "$IF_NUM", "xbox-360"]
++command = ["/scheme/initfs/lib/drivers/usbhidd", "$SCHEME", "$PORT", "$IF_NUM", "xbox-360"]
+diff -ruN a/drivers/usb/xhcid/src/xhci/mod.rs b/drivers/usb/xhcid/src/xhci/mod.rs
+--- a/drivers/usb/xhcid/src/xhci/mod.rs
++++ b/drivers/usb/xhcid/src/xhci/mod.rs
+@@ -464,7 +464,12 @@
+         let (device_enumerator_sender, device_enumerator_receiver) = crossbeam_channel::unbounded();
+ 
+         let mut drivers_config = DriversConfig { drivers: vec![] };
+-        for file in config::config("xhcid").expect("xhcid: Failed to read driver configs") {
++        for file in config::config_for_dirs(&[
++            std::path::Path::new("/scheme/initfs/lib/xhcid.d"),
++            std::path::Path::new("/scheme/initfs/etc/xhcid.d"),
++            std::path::Path::new("/usr/lib/xhcid.d"),
++            std::path::Path::new("/etc/xhcid.d"),
++        ]).expect("xhcid: Failed to read driver configs") {
+             let config = match fs::read(&file) {
+                 Ok(config) => config,
+                 Err(err) => {
+@@ -1369,7 +1374,14 @@
+                 let command = if command.starts_with('/') {
+                     command.to_owned()
+                 } else {
+-                    "/usr/lib/drivers/".to_owned() + command
++                    // Try multiple paths: rootfs first, then initfs fallback
++                    let rootfs_path = "/usr/lib/drivers/".to_owned() + command;
++                    let initfs_path = "/bin/".to_owned() + command;
++                    if std::path::Path::new(&rootfs_path).exists() {
++                        rootfs_path
++                    } else {
++                        initfs_path
++                    }
+                 };
+                 let process = process::Command::new(command)
+                     .args(
+@@ -1382,7 +1394,7 @@
+                             })
+                             .collect::<Vec<_>>(),
+                     )
+-                    .stdin(process::Stdio::null())
++                    .stdin(process::Stdio::inherit())
+                     .spawn()
+                     .or(Err(Error::new(ENOENT)))?;
+                 self.drivers.alter(port, |children_opt| {
+diff -ruN a/netstack/src/main.rs b/netstack/src/main.rs
+--- a/netstack/src/main.rs
++++ b/netstack/src/main.rs
+@@ -100,8 +100,6 @@
+     let event_queue = EventQueue::<EventSource>::new()
+         .map_err(|e| anyhow!("failed to create event queue: {:?}", e))?;
+ 
+-    daemon.ready();
+-
+     event_queue
+         .subscribe(network_fd.raw(), EventSource::Network, EventFlags::READ)
+         .map_err(|e| anyhow!("failed to listen to network events: {:?}", e))?;
+@@ -158,6 +156,8 @@
+     )
+     .context("smolnetd: failed to initialize smolnetd")?;
+ 
++    daemon.ready();
++
+     libredox::call::setrens(0, 0).context("smolnetd: failed to enter null namespace")?;
+ 
+     let all = {
+diff -ruN a/randd/src/main.rs b/randd/src/main.rs
+--- a/randd/src/main.rs
++++ b/randd/src/main.rs
+@@ -209,8 +209,11 @@
+         _fcntl_flags: u32,
+         _ctx: &CallerCtx,
+     ) -> Result<usize> {
+-        // Check fd and permissions
+-        self.can_perform_op_on_fd(id, O_RDONLY)?;
++        // Rust std reads random bytes directly from the scheme root handle.
++        match self.handles.get(id)? {
++            Handle::SchemeRoot => {}
++            Handle::File(_) => self.can_perform_op_on_fd(id, O_RDONLY)?,
++        }
+ 
+         // Setting the stream will ensure that if two clients are reading concurrently, they won't get the same numbers
+         self.prng.set_stream(id as u64); // Should probably find a way to re-instate the counter for this stream, but

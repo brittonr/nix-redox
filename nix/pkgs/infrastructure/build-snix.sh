@@ -1,55 +1,53 @@
-#!/nix/system/profile/bin/bash
+#!/bin/bash
 # Builder script for self-compiling snix on Redox OS.
 # Called by snix build --file build.nix as a Nix derivation builder.
 #
-# Expects:
-#   $out    — Nix output path (set by snix)
-#   $TMPDIR — writable temp directory (set by snix)
-#   Source bundle at /usr/src/snix-redox with vendor/ and .cargo/config.toml
+# Expects (from build.nix, prepared in the guest from pinned upstream sources):
+#   $out         — Nix output path (set by snix)
+#   $TMPDIR      — writable temp directory (set by snix)
+#   $source      — snix-redox with the patched upstream crates as upstream/
+#   $cargoConfig — source replacement with the guest-assembled $vendor
 
 set -e
 
-export PATH=/nix/system/profile/bin:/bin:/usr/bin
-export LD_LIBRARY_PATH=/nix/system/profile/lib:/usr/lib/rustc:/lib
+export PATH="${NIX_TOOL_PATH:?}"
+export LD_LIBRARY_PATH="${NIX_LD_LIBRARY_PATH:?}"
 export HOME="$TMPDIR"
 export CARGO_HOME="$TMPDIR/cargo-home"
 export CARGO_INCREMENTAL=0
-# The full snix workspace still hits a self-hosting failure under -j2:
-# rustc reaches tower-http, then reports spurious E0463 crate-loading
-# errors for crates passed via --extern and aborts. Keep this builder at
-# -j1 for now while we debug the remaining cargo/rustc issue.
-export CARGO_BUILD_JOBS=1
 # rustc / LLVM on Redox panic if available_parallelism() reaches the
 # unimplemented _SC_NPROCESSORS_ONLN path. The regular self-hosting tests
 # export this too; keep the self-compile builder aligned.
 export RAYON_NUM_THREADS=4
-# Proxy-active self-build currently dies on the first proc-macro shared-link
-# spawn (`could not exec the linker ... File exists`). Trim linker command
-# pressure while we debug that Redox/rustc spawn path.
-export RUSTFLAGS="-C panic=abort -C codegen-units=1 -C debuginfo=0"
-REAL_RUSTC=/nix/system/profile/bin/rustc
+REAL_RUSTC="${NIX_RUSTC:?}"
 export RUSTC="$REAL_RUSTC"
-export AR=/nix/system/profile/bin/llvm-ar
+export AR="${NIX_AR:?}"
 export CARGO_TERM_PROGRESS_WHEN="${CARGO_TERM_PROGRESS_WHEN:-always}"
 export CARGO_TERM_PROGRESS_WIDTH="${CARGO_TERM_PROGRESS_WIDTH:-80}"
 
 mkdir -p "$CARGO_HOME" "$out/bin"
 
-# Copy source to a writable directory (source bundle is read-only)
+# Copy source to a writable directory (store paths are read-only)
 SRCDIR="$TMPDIR/snix-src"
 mkdir -p "$SRCDIR"
-cp -r /usr/src/snix-redox/. "$SRCDIR"
+cp -r "${source:?}/." "$SRCDIR"
+chmod -R u+w "$SRCDIR"
 
-# Ensure .cargo/config.toml survived the copy (defensive; dotfiles should copy)
 mkdir -p "$SRCDIR/.cargo"
-if [ ! -f "$SRCDIR/.cargo/config.toml" ]; then
-  cp /usr/src/snix-redox/.cargo/config.toml "$SRCDIR/.cargo/config.toml"
-fi
+cat >"$SRCDIR/.cargo/config.toml" <<CFG
+${cargoConfig:?}
+
+[build]
+target = "x86_64-unknown-redox"
+
+[target.x86_64-unknown-redox]
+linker = "${NIX_CC:?}"
+CFG
 
 cd "$SRCDIR"
 export PROTO_ROOT="$SRCDIR/upstream"
-if [ -x /nix/system/profile/bin/protoc ]; then
-  export PROTOC=/nix/system/profile/bin/protoc
+if command -v protoc >/dev/null 2>&1; then
+  export PROTOC="$(command -v protoc)"
 fi
 
 # Under the proxy sandbox, the builder may only write inside its declared
@@ -58,9 +56,8 @@ fi
 export SNIX_RUSTC_LOG="${TMPDIR:-/tmp}/snix-rustc.log"
 : >"$SNIX_RUSTC_LOG"
 RUSTC_WRAPPER_SH="$TMPDIR/rustc-wrapper.sh"
-cp /nix/system/profile/bin/bash "$RUSTC_WRAPPER_SH"
-cat >"$RUSTC_WRAPPER_SH" <<'EOF'
-#!/nix/system/profile/bin/bash
+printf '%s\n' "#!${NIX_BASH:?}" >"$RUSTC_WRAPPER_SH"
+cat >>"$RUSTC_WRAPPER_SH" <<'EOF'
 set -u
 
 real_rustc=$1
@@ -107,6 +104,7 @@ printf '[%s] pid=%s crate=%s type=%s target=%s input=%s\n' \
 
 exec "$real_rustc" "$@"
 EOF
+chmod +x "$RUSTC_WRAPPER_SH"
 export RUSTC_WRAPPER="$RUSTC_WRAPPER_SH"
 
 CARGO_VERBOSE_ARGS=()

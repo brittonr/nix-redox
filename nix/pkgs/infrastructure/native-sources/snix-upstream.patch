@@ -1,0 +1,869 @@
+diff --git a/build/Cargo.toml b/build/Cargo.toml
+index f09f5d0..253b880 100644
+--- a/build/Cargo.toml
++++ b/build/Cargo.toml
+@@ -13,10 +13,9 @@ thiserror.workspace = true
+ tokio = { workspace = true, features = ["process"] }
+ tonic.workspace = true
+ # TODO: put the fuse dep behind a feature flag?
+-snix-castore = { path = "../castore", features = ["fuse"] }
++snix-castore = { path = "../castore" }
+ tracing.workspace = true
+ url.workspace = true
+-mimalloc.workspace = true
+ tonic-reflection = { workspace = true, optional = true }
+ 
+ anyhow = "1.0.79"
+@@ -32,6 +31,7 @@ typed-builder = "0.22.0"
+ 
+ [build-dependencies]
+ prost-build.workspace = true
++prost.workspace = true
+ tonic-build.workspace = true
+ 
+ [features]
+diff --git a/build/build.rs b/build/build.rs
+index dcb00fa..d57144f 100644
+--- a/build/build.rs
++++ b/build/build.rs
+@@ -1,36 +1,76 @@
+-use std::io::Result;
+-
+-fn main() -> Result<()> {
+-    #[allow(unused_mut)]
+-    let mut builder = tonic_build::configure();
+-
+-    #[cfg(feature = "tonic-reflection")]
+-    {
+-        let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+-        let descriptor_path = out_dir.join("snix.build.v1.bin");
+-
+-        builder = builder.file_descriptor_set_path(descriptor_path);
+-    };
+-
+-    builder
+-        .build_server(true)
+-        .build_client(true)
+-        .emit_rerun_if_changed(false)
+-        .bytes(["."])
+-        .extern_path(".snix.castore.v1", "::snix_castore::proto")
+-        .compile_protos(
+-            &[
+-                "snix/build/protos/build.proto",
+-                "snix/build/protos/rpc_build.proto",
+-            ],
+-            // If we are in running `cargo build` manually, using `../..` works fine,
+-            // but in case we run inside a nix build, we need to instead point PROTO_ROOT
+-            // to a custom tree containing that structure.
+-            &[match std::env::var_os("PROTO_ROOT") {
+-                Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
+-                None => "../..".to_string(),
+-            }],
+-        )?;
+-
+-    Ok(())
+-}
++  use prost::Message;
++  use std::{fs, io::Result, path::PathBuf};
++
++  const DESCRIPTOR_SET: &str = "snix.build.v1.bin";
++
++  fn descriptor_output_path() -> Option<PathBuf> {
++      #[cfg(feature = "tonic-reflection")]
++      {
++          let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
++          return Some(out_dir.join(DESCRIPTOR_SET));
++      }
++
++      #[cfg(not(feature = "tonic-reflection"))]
++      {
++          None
++      }
++  }
++
++  fn configured_builder() -> tonic_build::Builder {
++      tonic_build::configure()
++          .build_server(true)
++          .build_client(true)
++          .emit_rerun_if_changed(false)
++          .bytes(["."])
++          .extern_path(".snix.castore.v1", "::snix_castore::proto")
++  }
++
++  fn pregenerated_descriptor_path() -> PathBuf {
++      PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
++          .join("protos")
++          .join(DESCRIPTOR_SET)
++  }
++
++  fn compile_from_pregenerated() -> Result<bool> {
++      let descriptor_path = pregenerated_descriptor_path();
++      if !descriptor_path.is_file() {
++          return Ok(false);
++      }
++
++      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++      builder.compile_fds(fds)?;
++
++      Ok(true)
++  }
++
++  fn proto_root() -> String {
++      match std::env::var_os("PROTO_ROOT") {
++          Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
++          None => "../..".to_string(),
++      }
++  }
++
++  fn main() -> Result<()> {
++      if compile_from_pregenerated()? {
++          return Ok(());
++      }
++
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++
++      builder.compile_protos(
++          &[
++              "snix/build/protos/build.proto",
++              "snix/build/protos/rpc_build.proto",
++          ],
++          &[proto_root()],
++      )?;
++
++      Ok(())
++  }
+diff --git a/build/src/buildservice/from_addr.rs b/build/src/buildservice/from_addr.rs
+index 55f4559..ee145ff 100644
+--- a/build/src/buildservice/from_addr.rs
++++ b/build/src/buildservice/from_addr.rs
+@@ -1,12 +1,12 @@
+ #[cfg(target_os = "linux")]
+-use crate::buildservice::bwrap::BubblewrapBuildService;
++#[cfg(feature = "linux-sandbox")] use crate::buildservice::bwrap::BubblewrapBuildService;
+ 
+ use super::{BuildService, DummyBuildService, grpc::GRPCBuildService};
+ use snix_castore::{blobservice::BlobService, directoryservice::DirectoryService};
+ use url::Url;
+ 
+ #[cfg(target_os = "linux")]
+-use super::oci::OCIBuildService;
++#[cfg(feature = "linux-sandbox")] use super::oci::OCIBuildService;
+ #[cfg(all(not(target_os = "linux"), doc))]
+ struct OCIBuildService;
+ #[cfg(all(not(target_os = "linux"), doc))]
+@@ -39,6 +39,7 @@ where
+         // dummy doesn't care about parameters.
+         "dummy" => Box::<DummyBuildService>::default(),
+         #[cfg(target_os = "linux")]
++        #[cfg(feature = "linux-sandbox")]
+         "oci" => {
+             // oci wants a path in which it creates bundles.
+             if url.path().is_empty() {
+@@ -54,6 +55,7 @@ where
+             ))
+         }
+         #[cfg(target_os = "linux")]
++        #[cfg(feature = "linux-sandbox")]
+         "bwrap" => {
+             // bwrap wants a path in which it creates bundles.
+             if url.path().is_empty() {
+diff --git a/build/src/buildservice/mod.rs b/build/src/buildservice/mod.rs
+index 9666e30..071097e 100644
+--- a/build/src/buildservice/mod.rs
++++ b/build/src/buildservice/mod.rs
+@@ -6,10 +6,10 @@ mod dummy;
+ mod from_addr;
+ mod grpc;
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", feature = "linux-sandbox"))]
+ mod oci;
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", feature = "linux-sandbox"))]
+ mod bwrap;
+ 
+ pub use dummy::DummyBuildService;
+diff --git a/build/src/lib.rs b/build/src/lib.rs
+index 77f0b18..a670fbc 100644
+--- a/build/src/lib.rs
++++ b/build/src/lib.rs
+@@ -1,9 +1,9 @@
+ #![cfg_attr(docsrs, feature(doc_cfg))]
+ 
+ pub mod buildservice;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", feature = "linux-sandbox"))]
+ pub mod bwrap;
+-#[cfg(target_os = "linux")]
++#[cfg(all(target_os = "linux", feature = "linux-sandbox"))]
+ mod oci;
+ pub mod proto;
+ 
+diff --git a/castore/Cargo.toml b/castore/Cargo.toml
+index 55a96a8..d058071 100644
+--- a/castore/Cargo.toml
++++ b/castore/Cargo.toml
+@@ -22,7 +22,6 @@ futures.workspace = true
+ hashbrown.workspace = true
+ hyper-util.workspace = true
+ libc = { workspace = true, optional = true }
+-object_store = { workspace = true, features = ["http"] }
+ parking_lot.workspace = true
+ petgraph.workspace = true
+ pin-project-lite.workspace = true
+@@ -37,7 +36,6 @@ thiserror.workspace = true
+ threadpool = { workspace = true, optional = true }
+ tokio = { workspace = true, features = [
+   "fs",
+-  "macros",
+   "net",
+   "rt",
+   "rt-multi-thread",
+@@ -65,8 +63,13 @@ walkdir.workspace = true
+ wu-manber.workspace = true
+ zstd.workspace = true
+ 
++[target.'cfg(not(target_os = "redox"))'.dependencies]
++object_store = { workspace = true, features = ["http"] }
++tokio = { workspace = true, features = ["macros"] }
++
+ [build-dependencies]
+ prost-build.workspace = true
++prost.workspace = true
+ tonic-build.workspace = true
+ 
+ [dev-dependencies]
+@@ -81,7 +84,7 @@ tokio-test.workspace = true
+ xattr.workspace = true
+ 
+ [features]
+-default = ["cloud"]
++default = []
+ cloud = [
+   "dep:bigtable_rs",
+   "object_store/aws",
+diff --git a/castore/build.rs b/castore/build.rs
+index 0d811ef..ad0bfb1 100644
+--- a/castore/build.rs
++++ b/castore/build.rs
+@@ -1,35 +1,77 @@
+-use std::io::Result;
+-
+-fn main() -> Result<()> {
+-    #[allow(unused_mut)]
+-    let mut builder = tonic_build::configure();
+-
+-    #[cfg(feature = "tonic-reflection")]
+-    {
+-        let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+-        let descriptor_path = out_dir.join("snix.castore.v1.bin");
+-
+-        builder = builder.file_descriptor_set_path(descriptor_path);
+-    };
+-
+-    builder
+-        .build_server(true)
+-        .build_client(true)
+-        .emit_rerun_if_changed(false)
+-        .bytes(["."])
+-        .type_attribute(".", "#[derive(Eq, Hash)]")
+-        .compile_protos(
+-            &[
+-                "snix/castore/protos/castore.proto",
+-                "snix/castore/protos/rpc_blobstore.proto",
+-                "snix/castore/protos/rpc_directory.proto",
+-            ],
+-            // If we are in running `cargo build` manually, using `../..` works fine,
+-            // but in case we run inside a nix build, we need to instead point PROTO_ROOT
+-            // to a custom tree containing that structure.
+-            &[match std::env::var_os("PROTO_ROOT") {
+-                Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
+-                None => "../..".to_string(),
+-            }],
+-        )
+-}
++  use prost::Message;
++  use std::{fs, io::Result, path::PathBuf};
++
++  const DESCRIPTOR_SET: &str = "snix.castore.v1.bin";
++
++  fn descriptor_output_path() -> Option<PathBuf> {
++      #[cfg(feature = "tonic-reflection")]
++      {
++          let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
++          return Some(out_dir.join(DESCRIPTOR_SET));
++      }
++
++      #[cfg(not(feature = "tonic-reflection"))]
++      {
++          None
++      }
++  }
++
++  fn configured_builder() -> tonic_build::Builder {
++      tonic_build::configure()
++          .build_server(true)
++          .build_client(true)
++          .emit_rerun_if_changed(false)
++          .bytes(["."])
++          .type_attribute(".", "#[derive(Eq, Hash)]")
++  }
++
++  fn pregenerated_descriptor_path() -> PathBuf {
++      PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
++          .join("protos")
++          .join(DESCRIPTOR_SET)
++  }
++
++  fn compile_from_pregenerated() -> Result<bool> {
++      let descriptor_path = pregenerated_descriptor_path();
++      if !descriptor_path.is_file() {
++          return Ok(false);
++      }
++
++      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++      builder.compile_fds(fds)?;
++
++      Ok(true)
++  }
++
++  fn proto_root() -> String {
++      match std::env::var_os("PROTO_ROOT") {
++          Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
++          None => "../..".to_string(),
++      }
++  }
++
++  fn main() -> Result<()> {
++      if compile_from_pregenerated()? {
++          return Ok(());
++      }
++
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++
++      builder.compile_protos(
++          &[
++              "snix/castore/protos/castore.proto",
++              "snix/castore/protos/rpc_blobstore.proto",
++              "snix/castore/protos/rpc_directory.proto",
++          ],
++          &[proto_root()],
++      )?;
++
++      Ok(())
++  }
+diff --git a/castore/src/blobservice/combinator.rs b/castore/src/blobservice/combinator.rs
+index 33e4a65..2ef0ce9 100644
+--- a/castore/src/blobservice/combinator.rs
++++ b/castore/src/blobservice/combinator.rs
+@@ -115,8 +115,11 @@ impl ServiceBuilder for CombinedBlobServiceConfig {
+         instance_name: &str,
+         context: &CompositionContext,
+     ) -> Result<Arc<Self::Output>, Box<dyn std::error::Error + Send + Sync>> {
+-        let (local, remote) =
+-            futures::join!(context.resolve(&self.near), context.resolve(&self.far));
++        let (local, remote) = futures::future::join(
++            context.resolve(&self.near),
++            context.resolve(&self.far),
++        )
++        .await;
+         Ok(Arc::new(CombinedBlobService {
+             instance_name: instance_name.to_string(),
+             near: local?,
+diff --git a/castore/src/blobservice/mod.rs b/castore/src/blobservice/mod.rs
+index da55524..694fb27 100644
+--- a/castore/src/blobservice/mod.rs
++++ b/castore/src/blobservice/mod.rs
+@@ -12,6 +12,7 @@ mod combinator;
+ mod from_addr;
+ mod grpc;
+ mod memory;
++#[cfg(not(target_os = "redox"))]
+ mod object_store;
+ 
+ #[cfg(test)]
+@@ -22,6 +23,7 @@ pub use self::combinator::{CombinedBlobService, CombinedBlobServiceConfig};
+ pub use self::from_addr::from_addr;
+ pub use self::grpc::{GRPCBlobService, GRPCBlobServiceConfig};
+ pub use self::memory::{MemoryBlobService, MemoryBlobServiceConfig};
++#[cfg(not(target_os = "redox"))]
+ pub use self::object_store::{ObjectStoreBlobService, ObjectStoreBlobServiceConfig};
+ 
+ /// The base trait all BlobService services need to implement.
+@@ -85,6 +87,7 @@ impl BlobReader for tokio::fs::File {}
+ 
+ /// Registers the builtin BlobService implementations with the registry
+ pub(crate) fn register_blob_services(reg: &mut Registry) {
++    #[cfg(not(target_os = "redox"))]
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn BlobService>>, super::blobservice::ObjectStoreBlobServiceConfig>("objectstore");
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn BlobService>>, super::blobservice::MemoryBlobServiceConfig>("memory");
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn BlobService>>, super::blobservice::CombinedBlobServiceConfig>("combined");
+diff --git a/castore/src/directoryservice/combinators.rs b/castore/src/directoryservice/combinators.rs
+index 40adc67..e762791 100644
+--- a/castore/src/directoryservice/combinators.rs
++++ b/castore/src/directoryservice/combinators.rs
+@@ -188,10 +188,11 @@ impl ServiceBuilder for CacheConfig {
+         instance_name: &str,
+         context: &CompositionContext,
+     ) -> Result<Arc<Self::Output>, Box<dyn std::error::Error + Send + Sync>> {
+-        let (near, far) = futures::join!(
++        let (near, far) = futures::future::join(
+             context.resolve::<Self::Output>(&self.near),
+-            context.resolve::<Self::Output>(&self.far)
+-        );
++            context.resolve::<Self::Output>(&self.far),
++        )
++        .await;
+         Ok(Arc::new(Cache {
+             instance_name: instance_name.to_string(),
+             near: near?,
+diff --git a/castore/src/directoryservice/mod.rs b/castore/src/directoryservice/mod.rs
+index cdf4f4a..d9e3dae 100644
+--- a/castore/src/directoryservice/mod.rs
++++ b/castore/src/directoryservice/mod.rs
+@@ -8,6 +8,7 @@ mod combinators;
+ mod directory_graph;
+ mod from_addr;
+ mod grpc;
++#[cfg(not(target_os = "redox"))]
+ mod object_store;
+ mod order_validator;
+ mod redb;
+@@ -21,6 +22,7 @@ pub use self::combinators::{Cache, CacheConfig};
+ pub use self::directory_graph::{DirectoryGraph, DirectoryGraphBuilder};
+ pub use self::from_addr::from_addr;
+ pub use self::grpc::{GRPCDirectoryService, GRPCDirectoryServiceConfig};
++#[cfg(not(target_os = "redox"))]
+ pub use self::object_store::{ObjectStoreDirectoryService, ObjectStoreDirectoryServiceConfig};
+ pub use self::order_validator::{LeavesToRootValidator, OrderingError, RootToLeavesValidator};
+ pub use self::redb::{RedbDirectoryService, RedbDirectoryServiceConfig};
+@@ -108,6 +110,7 @@ pub trait DirectoryPutter: Send {
+ pub(crate) fn register_directory_services(reg: &mut Registry) {
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn DirectoryService>>, super::directoryservice::CacheConfig>("cache");
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn DirectoryService>>, super::directoryservice::GRPCDirectoryServiceConfig>("grpc");
++    #[cfg(not(target_os = "redox"))]
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn DirectoryService>>, super::directoryservice::ObjectStoreDirectoryServiceConfig>("objectstore");
+     reg.register::<Box<dyn ServiceBuilder<Output = dyn DirectoryService>>, super::directoryservice::RedbDirectoryServiceConfig>("redb");
+     #[cfg(feature = "cloud")]
+diff --git a/cli/base/src/lib.rs b/cli/base/src/lib.rs
+index 193b9f9..71ef812 100644
+--- a/cli/base/src/lib.rs
++++ b/cli/base/src/lib.rs
+@@ -74,6 +74,15 @@ pub async fn shutdown_signal() {
+     #[cfg(not(unix))]
+     let terminate = std::future::pending::<()>();
+ 
++    #[cfg(target_os = "redox")]
++    {
++        // Redox self-hosting avoids Tokio's proc-macro crate because rustc
++        // currently spins compiling tokio-macros. Redox does not need the
++        // SIGTERM branch here, so avoid tokio::select! on that target.
++        ctrl_c.await;
++    }
++
++    #[cfg(not(target_os = "redox"))]
+     tokio::select! {
+         _ = ctrl_c => {},
+         _ = terminate => {},
+diff --git a/eval/src/builtins/mod.rs b/eval/src/builtins/mod.rs
+index 665bb30..1a5124a 100644
+--- a/eval/src/builtins/mod.rs
++++ b/eval/src/builtins/mod.rs
+@@ -1080,11 +1080,12 @@ mod pure_builtins {
+         keys: Value,
+     ) -> Result<Value, ErrorKind> {
+         let attrs = attrs.to_attrs()?;
+-        let keys = keys
+-            .to_list()?
+-            .into_iter()
+-            .map(|v| v.to_str())
+-            .collect::<Result<FxHashSet<_>, _>>()?;
++        let mut key_set = FxHashSet::default();
++        for key in keys.to_list()? {
++            let key = generators::request_force(&co, key).await;
++            key_set.insert(key.to_str()?);
++        }
++        let keys = key_set;
+         let res = attrs.iter().filter_map(|(k, v)| {
+             if !keys.contains(k) {
+                 Some((k.clone(), v.clone()))
+diff --git a/eval/src/systems.rs b/eval/src/systems.rs
+index a0b8ea5..43ba4a2 100644
+--- a/eval/src/systems.rs
++++ b/eval/src/systems.rs
+@@ -1,7 +1,7 @@
+ /// true iff the argument is recognized by cppnix as the second
+ /// coordinate of a "nix double"
+ fn is_second_coordinate(x: &str) -> bool {
+-    matches!(x, "linux" | "darwin" | "netbsd" | "openbsd" | "freebsd")
++    matches!(x, "linux" | "darwin" | "netbsd" | "openbsd" | "freebsd" | "redox")
+ }
+ 
+ /// This function takes an llvm triple (which may have three or four
+diff --git a/glue/Cargo.toml b/glue/Cargo.toml
+index 1d483bb..3eb840e 100644
+--- a/glue/Cargo.toml
++++ b/glue/Cargo.toml
+@@ -22,7 +22,7 @@ pin-project.workspace = true
+ regex.workspace = true
+ reqwest = { workspace = true }
+ snix-build = { path = "../build", default-features = false, features = [] }
+-snix-eval = { path = "../eval" }
++snix-eval = { path = "../eval", default-features = false, features = ["impure"] }
+ snix-castore = { path = "../castore" }
+ snix-store = { path = "../store", default-features = false, features = [] }
+ snix-tracing = { path = "../tracing" }
+diff --git a/glue/src/builder/mod.rs b/glue/src/builder/mod.rs
+index 155c910..759acd2 100644
+--- a/glue/src/builder/mod.rs
++++ b/glue/src/builder/mod.rs
+@@ -94,7 +94,7 @@ where
+ 
+ /// Takes a [Derivation] and turns it into a [snix_build::buildservice::BuildRequest].
+ /// It assumes the Derivation has been validated, and all referenced output paths are present in `inputs`.
+-pub(crate) fn derivation_into_build_request(
++pub fn derivation_into_build_request(
+     mut derivation: Derivation,
+     inputs: &BTreeMap<StorePath<String>, Node>,
+ ) -> std::io::Result<BuildRequest> {
+diff --git a/glue/src/fetchers/mod.rs b/glue/src/fetchers/mod.rs
+index eb1e615..6d715ef 100644
+--- a/glue/src/fetchers/mod.rs
++++ b/glue/src/fetchers/mod.rs
+@@ -172,7 +172,7 @@ impl Fetch {
+ 
+ /// Knows how to fetch a given [Fetch].
+ pub struct Fetcher<BS, DS, PS, NS> {
+-    http_client: reqwest::Client,
++    http_client: Option<reqwest::Client>,
+     blob_service: BS,
+     directory_service: DS,
+     path_info_service: PS,
+@@ -192,7 +192,7 @@ impl<BS, DS, PS, NS> Fetcher<BS, DS, PS, NS> {
+             http_client: reqwest::Client::builder()
+                 .user_agent(crate::USER_AGENT)
+                 .build()
+-                .expect("Client::new()"),
++                .ok(),
+             blob_service,
+             directory_service,
+             path_info_service,
+@@ -232,7 +232,7 @@ impl<BS, DS, PS, NS> Fetcher<BS, DS, PS, NS> {
+                 ))))
+             }
+             _ => {
+-                let resp = self.http_client.get(url.clone()).send().await?;
++                let resp = self.http_client.as_ref().expect("HTTP client not available (no CA certs)").get(url.clone()).send().await?;
+                 if !resp.status().is_success() {
+                     use reqwest::StatusCode;
+                     use std::io::ErrorKind;
+diff --git a/glue/src/fetchurl.rs b/glue/src/fetchurl.rs
+index 6865ddd..0ecfc67 100644
+--- a/glue/src/fetchurl.rs
++++ b/glue/src/fetchurl.rs
+@@ -8,7 +8,7 @@ use url::Url;
+ /// Takes a derivation produced by a call to `builtin:fetchurl` and returns the
+ /// synthesized [Fetch] for it, as well as the name.
+ #[instrument]
+-pub(crate) fn fetchurl_derivation_to_fetch(drv: &Derivation) -> Result<(String, Fetch), Error> {
++pub fn fetchurl_derivation_to_fetch(drv: &Derivation) -> Result<(String, Fetch), Error> {
+     if drv.builder != "builtin:fetchurl" {
+         return Err(Error::BuilderInvalid);
+     }
+@@ -60,7 +60,7 @@ pub(crate) fn fetchurl_derivation_to_fetch(drv: &Derivation) -> Result<(String,
+ }
+ 
+ #[derive(Debug, thiserror::Error)]
+-pub(crate) enum Error {
++pub enum Error {
+     #[error("Invalid builder")]
+     BuilderInvalid,
+     #[error("invalid arguments")]
+diff --git a/glue/src/lib.rs b/glue/src/lib.rs
+index 62117a6..d20e1bc 100644
+--- a/glue/src/lib.rs
++++ b/glue/src/lib.rs
+@@ -7,7 +7,7 @@ pub mod known_paths;
+ pub mod snix_io;
+ pub mod snix_store_io;
+ 
+-mod fetchurl;
++pub mod fetchurl;
+ 
+ // Used as user agent in various HTTP Clients
+ const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), "/", env!("CARGO_PKG_VERSION"));
+diff --git a/nix-compat/Cargo.toml b/nix-compat/Cargo.toml
+index 35cdaf4..ebff7a4 100644
+--- a/nix-compat/Cargo.toml
++++ b/nix-compat/Cargo.toml
+@@ -29,7 +29,6 @@ ed25519.workspace = true
+ ed25519-dalek.workspace = true
+ futures = { workspace = true, optional = true }
+ hashbrown = { workspace = true, optional = true }
+-mimalloc.workspace = true
+ nom.workspace = true
+ serde = { workspace = true, features = ["derive"], optional = true }
+ serde_json = { workspace = true, optional = true }
+@@ -40,7 +39,6 @@ tracing.workspace = true
+ bytes = { workspace = true, optional = true }
+ tokio = { workspace = true, features = [
+   "io-util",
+-  "macros",
+   "sync",
+ ], optional = true }
+ pin-project-lite = { workspace = true, optional = true }
+@@ -51,6 +49,9 @@ url = { workspace = true, optional = true }
+ path = "../nix-compat-derive"
+ optional = true
+ 
++[target.'cfg(not(target_os = "redox"))'.dependencies]
++tokio = { workspace = true, features = ["macros"], optional = true }
++
+ [dev-dependencies]
+ criterion = { workspace = true, features = ["html_reports"] }
+ futures.workspace = true
+diff --git a/store/Cargo.toml b/store/Cargo.toml
+index 3ee1616..8e01d87 100644
+--- a/store/Cargo.toml
++++ b/store/Cargo.toml
+@@ -36,7 +36,6 @@ md-5.workspace = true
+ thiserror.workspace = true
+ tokio = { workspace = true, features = [
+   "fs",
+-  "macros",
+   "net",
+   "rt",
+   "rt-multi-thread",
+@@ -61,13 +60,16 @@ hyper-util.workspace = true
+ toml = { version = "0.8.19", optional = true }
+ tonic-health.workspace = true
+ redb = { workspace = true, features = ["logging"] }
+-mimalloc.workspace = true
+ tonic-reflection = { workspace = true, optional = true }
+ bigtable_rs = { workspace = true, optional = true }
+ auto_impl = "1.2.0"
+ 
++[target.'cfg(not(target_os = "redox"))'.dependencies]
++tokio = { workspace = true, features = ["macros"] }
++
+ [build-dependencies]
+ prost-build.workspace = true
++prost.workspace = true
+ tonic-build.workspace = true
+ 
+ [dev-dependencies]
+@@ -80,7 +82,7 @@ tokio-retry.workspace = true
+ hex-literal.workspace = true
+ 
+ [features]
+-default = ["cloud", "fuse", "tonic-reflection"]
++default = []
+ cloud = ["dep:bigtable_rs", "snix-castore/cloud"]
+ fuse = ["snix-castore/fuse"]
+ tonic-reflection = ["dep:tonic-reflection", "snix-castore/tonic-reflection"]
+diff --git a/store/build.rs b/store/build.rs
+index e79f95f..0de7c95 100644
+--- a/store/build.rs
++++ b/store/build.rs
+@@ -1,34 +1,76 @@
+-use std::io::Result;
+-
+-fn main() -> Result<()> {
+-    #[allow(unused_mut)]
+-    let mut builder = tonic_build::configure();
+-
+-    #[cfg(feature = "tonic-reflection")]
+-    {
+-        let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR").unwrap());
+-        let descriptor_path = out_dir.join("snix.store.v1.bin");
+-
+-        builder = builder.file_descriptor_set_path(descriptor_path);
+-    };
+-
+-    builder
+-        .build_server(true)
+-        .build_client(true)
+-        .emit_rerun_if_changed(false)
+-        .bytes(["."])
+-        .extern_path(".snix.castore.v1", "::snix_castore::proto")
+-        .compile_protos(
+-            &[
+-                "snix/store/protos/pathinfo.proto",
+-                "snix/store/protos/rpc_pathinfo.proto",
+-            ],
+-            // If we are in running `cargo build` manually, using `../..` works fine,
+-            // but in case we run inside a nix build, we need to instead point PROTO_ROOT
+-            // to a custom tree containing that structure.
+-            &[match std::env::var_os("PROTO_ROOT") {
+-                Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
+-                None => "../..".to_string(),
+-            }],
+-        )
+-}
++  use prost::Message;
++  use std::{fs, io::Result, path::PathBuf};
++
++  const DESCRIPTOR_SET: &str = "snix.store.v1.bin";
++
++  fn descriptor_output_path() -> Option<PathBuf> {
++      #[cfg(feature = "tonic-reflection")]
++      {
++          let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
++          return Some(out_dir.join(DESCRIPTOR_SET));
++      }
++
++      #[cfg(not(feature = "tonic-reflection"))]
++      {
++          None
++      }
++  }
++
++  fn configured_builder() -> tonic_build::Builder {
++      tonic_build::configure()
++          .build_server(true)
++          .build_client(true)
++          .emit_rerun_if_changed(false)
++          .bytes(["."])
++          .extern_path(".snix.castore.v1", "::snix_castore::proto")
++  }
++
++  fn pregenerated_descriptor_path() -> PathBuf {
++      PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap())
++          .join("protos")
++          .join(DESCRIPTOR_SET)
++  }
++
++  fn compile_from_pregenerated() -> Result<bool> {
++      let descriptor_path = pregenerated_descriptor_path();
++      if !descriptor_path.is_file() {
++          return Ok(false);
++      }
++
++      let fds = tonic_build::FileDescriptorSet::decode(&*fs::read(&descriptor_path)?)?;
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++      builder.compile_fds(fds)?;
++
++      Ok(true)
++  }
++
++  fn proto_root() -> String {
++      match std::env::var_os("PROTO_ROOT") {
++          Some(proto_root) => proto_root.to_str().unwrap().to_owned(),
++          None => "../..".to_string(),
++      }
++  }
++
++  fn main() -> Result<()> {
++      if compile_from_pregenerated()? {
++          return Ok(());
++      }
++
++      let mut builder = configured_builder();
++      if let Some(output_path) = descriptor_output_path() {
++          builder = builder.file_descriptor_set_path(output_path);
++      }
++
++      builder.compile_protos(
++          &[
++              "snix/store/protos/pathinfo.proto",
++              "snix/store/protos/rpc_pathinfo.proto",
++          ],
++          &[proto_root()],
++      )?;
++
++      Ok(())
++  }
+diff --git a/store/src/nar/import.rs b/store/src/nar/import.rs
+index 8cb6668..27676ab 100644
+--- a/store/src/nar/import.rs
++++ b/store/src/nar/import.rs
+@@ -16,7 +16,6 @@ use snix_castore::{
+ use tokio::{
+     io::{AsyncBufRead, AsyncRead},
+     sync::mpsc,
+-    try_join,
+ };
+ 
+ use super::hashing_reader::HashingReader;
+@@ -163,7 +162,11 @@ where
+ 
+     let consume = ingest_entries(directory_service, rx);
+ 
+-    let (_, node) = try_join!(produce, consume)?;
++    // Avoid tokio::try_join! on Redox self-hosting because it requires
++    // Tokio's proc-macro feature, which pulls in tokio-macros. Avoid
++    // futures::try_join! too: futures-macro is also too expensive for the
++    // current Redox self-hosting rustc.
++    let (_, node) = futures::future::try_join(produce, consume).await?;
+ 
+     Ok(node)
+ }
+diff --git a/store/src/pathinfoservice/cache.rs b/store/src/pathinfoservice/cache.rs
+index 92b8f23..d15d6eb 100644
+--- a/store/src/pathinfoservice/cache.rs
++++ b/store/src/pathinfoservice/cache.rs
+@@ -115,10 +115,11 @@ impl ServiceBuilder for CacheConfig {
+         instance_name: &str,
+         context: &CompositionContext,
+     ) -> Result<Arc<Self::Output>, Box<dyn std::error::Error + Send + Sync>> {
+-        let (near, far) = futures::join!(
++        let (near, far) = futures::future::join(
+             context.resolve::<Self::Output>(&self.near),
+-            context.resolve::<Self::Output>(&self.far)
+-        );
++            context.resolve::<Self::Output>(&self.far),
++        )
++        .await;
+         Ok(Arc::new(Cache {
+             instance_name: instance_name.to_string(),
+             near: near?,
+diff --git a/store/src/pathinfoservice/nix_http.rs b/store/src/pathinfoservice/nix_http.rs
+index d66e46e..a33dc0b 100644
+--- a/store/src/pathinfoservice/nix_http.rs
++++ b/store/src/pathinfoservice/nix_http.rs
+@@ -373,10 +373,11 @@ impl ServiceBuilder for NixHTTPPathInfoServiceConfig {
+         instance_name: &str,
+         context: &CompositionContext,
+     ) -> Result<Arc<Self::Output>, Box<dyn std::error::Error + Send + Sync + 'static>> {
+-        let (blob_service, directory_service) = futures::join!(
++        let (blob_service, directory_service) = futures::future::join(
+             context.resolve::<dyn BlobService>(&self.params.blob_service),
+-            context.resolve::<dyn DirectoryService>(&self.params.directory_service)
+-        );
++            context.resolve::<dyn DirectoryService>(&self.params.directory_service),
++        )
++        .await;
+         let svc = NixHTTPPathInfoService::try_build(
+             instance_name.to_string(),
+             self.to_owned(),
+diff --git a/tracing/Cargo.toml b/tracing/Cargo.toml
+index 066002b..72d3401 100644
+--- a/tracing/Cargo.toml
++++ b/tracing/Cargo.toml
+@@ -13,7 +13,7 @@ tracing = { workspace = true, features = [
+ ] }
+ tracing-subscriber = { workspace = true, features = ["env-filter"] }
+ tracing-indicatif.workspace = true
+-tokio = { workspace = true, features = ["macros", "signal", "sync", "rt"] }
++tokio = { workspace = true, features = ["signal", "sync", "rt"] }
+ thiserror.workspace = true
+ 
+ tracing-chrome = { workspace = true, optional = true }

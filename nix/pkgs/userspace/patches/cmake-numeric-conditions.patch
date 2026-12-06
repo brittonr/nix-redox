@@ -1,0 +1,29 @@
+diff --git a/Source/cmConditionEvaluator.cxx b/Source/cmConditionEvaluator.cxx
+--- a/Source/cmConditionEvaluator.cxx
++++ b/Source/cmConditionEvaluator.cxx
+@@ -723,16 +723,20 @@
+       cmValue ldef = this->GetVariableOrString(*args.current);
+       cmValue rdef = this->GetVariableOrString(*args.nextnext);
+ 
++      // Like boolean conditions, use strtod. relibc's scanf does not
++      // recognize leading signs or exponents in floating-point input.
++      auto parseDouble = [](char const* input, double& value) {
++        char* end;
++        value = std::strtod(input, &end);
++        return end != input;
++      };
+       double lhs;
+       double rhs;
+-      auto parseDoubles = [&]() {
+-        return std::sscanf(ldef->c_str(), "%lg", &lhs) == 1 &&
+-          std::sscanf(rdef->c_str(), "%lg", &rhs) == 1;
+-      };
+       // clang-format off
+-      const auto result = parseDoubles() &&
++      const auto result = parseDouble(ldef->c_str(), lhs) &&
++        parseDouble(rdef->c_str(), rhs) &&
+         cmRt2CtSelector<
+             std::less, std::less_equal,
+             std::greater, std::greater_equal,
+             std::equal_to
+           >::eval(matchNo, lhs, rhs);

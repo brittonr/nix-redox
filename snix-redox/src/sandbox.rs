@@ -122,8 +122,12 @@ pub fn config_from_derivation(drv: &Derivation, output_dir: &str, tmp_dir: &str)
 /// - `time` — clock_gettime
 /// - `debug` — serial console (stderr output)
 /// - `shm` — shared memory (needed by some allocators)
+/// - `event` — the caller's own event queue, which relibc's epoll and so
+///   poll, ppoll, select and pselect open (ninja waits on its commands'
+///   pipes with pselect)
 const REQUIRED_SCHEMES: &[&str] = &[
     "file", "memory", "pipe", "rand", "null", "zero", "proc", "sys", "time", "debug", "shm",
+    "event",
 ];
 
 /// Schemes for proxy-based sandbox (NO `file` — proxy registers as `file`).
@@ -140,6 +144,7 @@ const PROXY_REQUIRED_SCHEMES: &[&str] = &[
     "time",  // clock_gettime
     "debug", // serial console (stderr output)
     "shm",   // shared memory (needed by some allocators)
+    "event", // epoll, poll and select (relibc opens /scheme/event)
 ];
 
 /// Additional schemes granted to fixed-output derivations.
@@ -362,6 +367,22 @@ mod tests {
         assert!(REQUIRED_SCHEMES.contains(&"memory"));
         assert!(REQUIRED_SCHEMES.contains(&"pipe"));
         assert!(REQUIRED_SCHEMES.contains(&"rand"));
+        assert!(REQUIRED_SCHEMES.contains(&"event"));
+    }
+
+    #[test]
+    fn build_namespace_schemes_are_explicit() {
+        // Every scheme a builder can open is a deliberate decision. `event`
+        // only creates the caller's own queue (kernel src/scheme/event.rs
+        // kopenat) over fds in its own file table (src/event.rs write).
+        assert_eq!(
+            REQUIRED_SCHEMES,
+            &[
+                "file", "memory", "pipe", "rand", "null", "zero", "proc", "sys", "time", "debug",
+                "shm", "event",
+            ]
+        );
+        assert_eq!(FOD_SCHEMES, &["net"]);
     }
 
     #[test]

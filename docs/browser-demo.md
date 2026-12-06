@@ -48,6 +48,14 @@ without these headers is not an equivalent deployment. Use HTTPS outside
 localhost. Missing isolation, workers, WebAssembly or SharedArrayBuffer produces
 an explicit capability failure rather than a pretend guest session.
 
+The canonical public deployment is served at root on
+[`https://nixredox.com/`](https://nixredox.com/) (live lab at
+[`https://nixredox.com/live/`](https://nixredox.com/live/)); local preview keeps
+`--prefix` support for relocation testing. See
+[`hosting-nixredox-domain.md`](hosting-nixredox-domain.md) for the Cloudflare
+Pages + R2 deployment pipeline, redirect rules (`nixredox.org`, `www`, legacy
+GitHub Pages), and DNS/mail hygiene runbook.
+
 `browser-image` contains `redox.img`, boot files, the machine contract, and the
 mandatory fixture catalog. The serial profile contains Ion, Bash, uutils, the
 seed Snix CLI, an offline ripgrep cache, and the A → B → C runtime-closure
@@ -488,13 +496,13 @@ despite zero browser input-ring overflows. Its cause is unproven and its failed
 evidence is retained; the completed rerun does not establish lossless PS/2 input
 under arbitrary host contention.
 
-The smoke gate enforces catalog ceilings: 256 s readiness, 39 s first command,
-900 s mandatory fixtures, 409 MiB compressed disk, 1 GiB logical disk, 1024 MiB
-guest RAM, fixed 3 GiB Wasm memory, and sampled aggregate 8 GiB RSS / 7 GiB PSS.
-The catalog states the rounding/headroom calculation; these are regression
-envelopes derived from Redox, not performance promises for other hardware.
-Missing measured policy is an error. A configured RAM size is not a proven
-minimum; 512 MiB remains an experiment until its complete workload is exercised.
+The smoke gate enforces the budgets in the
+[fixture catalog](../nix/redox-system/fixtures/browser-demo/catalog.json),
+including readiness, command latency, disk size and sampled memory. The catalog
+records rounding and headroom; the ceilings are regression envelopes, not
+performance promises for other hardware. Missing measured policy is an error.
+A configured RAM size is not a proven minimum; 512 MiB remains an experiment
+until its complete workload is exercised.
 
 Execution evidence currently covers Chromium 148 on Linux x86_64. Firefox,
 Safari, mobile browsers and other host platforms are untested; passing feature

@@ -41,6 +41,7 @@ let
       "build-bridge"
       "testBinaryCache"
       "waitpid-stress"
+      "dso-fault-test"
       "initfs"
       "initfsGraphical"
       "initfsTools"
@@ -225,10 +226,22 @@ in
       meta.description = "Build the Redox kernel natively inside a Redox guest and capture the resulting store path";
     };
 
+    build-tools-test = {
+      type = "app";
+      program = "${self'.packages.build-tools-test}/bin/functional-test";
+      meta.description = "Verify ported guest build tools (NASM, cbindgen, Python 3, Perl) inside Redox";
+    };
+
     native-rebuild-test = {
       type = "app";
       program = "${self'.packages.native-rebuild-test}/bin/functional-test";
       meta.description = "Build and activate a complete native Redox system graph without the Linux bridge";
+    };
+
+    native-llvm-proof = {
+      type = "app";
+      program = "${self'.packages.native-llvm-proof}/bin/functional-test";
+      meta.description = "Build LLVM, Clang and LLD in Redox and compile, link and run C and C++ probes";
     };
 
     multi-user-test = {

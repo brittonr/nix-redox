@@ -1,0 +1,73 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -141,7 +141,6 @@
+ [[package]]
+ name = "fdt"
+ version = "0.2.0-alpha1"
+-source = "git+https://github.com/repnop/fdt.git?rev=2fb1409edd1877c714a0aa36b6a7c5351004be54#2fb1409edd1877c714a0aa36b6a7c5351004be54"
+ 
+ [[package]]
+ name = "generic-array"
+@@ -244,7 +243,6 @@
+ [[package]]
+ name = "redox_uefi"
+ version = "0.1.14"
+-source = "git+https://gitlab.redox-os.org/redox-os/uefi.git#26a499eeaf55d42fb24206830345e26fb8f5f835"
+ 
+ [[package]]
+ name = "redox_uefi_alloc"
+@@ -257,7 +255,6 @@
+ [[package]]
+ name = "redox_uefi_std"
+ version = "0.1.14"
+-source = "git+https://gitlab.redox-os.org/redox-os/uefi.git#26a499eeaf55d42fb24206830345e26fb8f5f835"
+ dependencies = [
+  "redox_uefi",
+  "redox_uefi_alloc",
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -27,13 +27,13 @@
+ features = ["log"]
+ 
+ [target.'cfg(target_os = "uefi")'.dependencies]
+-redox_uefi = { git = "https://gitlab.redox-os.org/redox-os/uefi.git" }
+-redox_uefi_std = { git = "https://gitlab.redox-os.org/redox-os/uefi.git" }
++redox_uefi = { path = "uefi/crates/uefi" }
++redox_uefi_std = { path = "uefi/crates/uefi_std" }
+ 
+ #TODO: riscv cannot use target_os = "uefi" at this time
+ [target.'cfg(target_arch = "riscv64")'.dependencies]
+-redox_uefi = { git = "https://gitlab.redox-os.org/redox-os/uefi.git" }
+-redox_uefi_std = { git = "https://gitlab.redox-os.org/redox-os/uefi.git" }
++redox_uefi = { path = "uefi/crates/uefi" }
++redox_uefi_std = { path = "uefi/crates/uefi_std" }
+ 
+ [target."aarch64-unknown-uefi".dependencies]
+ dmidecode = "0.8.0"
+@@ -43,7 +43,7 @@
+ 
+ [target.'cfg(any(target_arch = "aarch64", target_arch = "riscv64"))'.dependencies]
+ byteorder = { version = "1", default-features = false }
+-fdt = { git = "https://github.com/repnop/fdt.git", rev = "2fb1409edd1877c714a0aa36b6a7c5351004be54" }
++fdt = { path = "fdt" }
+ 
+ [features]
+ default = []
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -465,6 +465,15 @@
+ }
+ 
+ fn main(os: &impl Os) -> (usize, u64, KernelArgs) {
++    #[cfg(target_arch = "x86_64")]
++    if let Some(identity) = option_env!("REDOX_BOOT_PROOF_ID") {
++        // Write COM1 directly: firmware ConsoleOut need not include serial.
++        let mut serial = serial_16550::SerialPort::<syscall::io::Pio<u8>>::new(0x3F8);
++        serial.init();
++        serial.write(b"\nBOOT_PROOF:bootloader:");
++        serial.write(identity.as_bytes());
++        serial.write(b"\n");
++    }
+     println!(
+         "Redox OS Bootloader {} on {}",
+         env!("CARGO_PKG_VERSION"),

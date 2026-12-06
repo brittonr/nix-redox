@@ -15,6 +15,7 @@ use nix_compat::store_path::{build_ca_path, validate_name, StorePath, STORE_DIR}
 use sha2::{Digest, Sha256, Sha512};
 use snix_glue::known_paths::KnownPaths;
 
+use crate::nar::{NarHashMode, NarHashWriter};
 use crate::pathinfo::PathInfoDb;
 
 type Result<T, E = Box<dyn std::error::Error>> = std::result::Result<T, E>;
@@ -242,41 +243,6 @@ impl Drop for Staging {
     }
 }
 
-struct HashWriter {
-    sha256: Sha256,
-    sha512: Option<Sha512>,
-    size: u64,
-}
-impl HashWriter {
-    fn new(algorithm: Algorithm) -> Self {
-        Self {
-            sha256: Sha256::new(),
-            sha512: matches!(algorithm, Algorithm::Sha512).then(Sha512::new),
-            size: 0,
-        }
-    }
-    fn finish(self) -> (NixHash, NixHash, u64) {
-        let nar = NixHash::Sha256(self.sha256.finalize().into());
-        let selected = match self.sha512 {
-            Some(hash) => NixHash::Sha512(Box::new(hash.finalize().into())),
-            None => nar.clone(),
-        };
-        (selected, nar, self.size)
-    }
-}
-impl Write for HashWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.sha256.update(bytes);
-        if let Some(hash) = &mut self.sha512 {
-            hash.update(bytes);
-        }
-        self.size += bytes.len() as u64;
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
 fn hash_file(path: &Path, algorithm: Algorithm) -> Result<NixHash> {
     fn digest_file<D: Digest>(path: &Path) -> io::Result<sha2::digest::Output<D>> {
         let mut reader = fs::File::open(path)?;
@@ -296,10 +262,20 @@ fn hash_file(path: &Path, algorithm: Algorithm) -> Result<NixHash> {
     })
 }
 fn hash_nar(path: &Path, algorithm: Algorithm) -> Result<(NixHash, NixHash, u64)> {
-    let mut writer = HashWriter::new(algorithm);
+    let mode = match algorithm {
+        Algorithm::Sha256 => NarHashMode::Sha256,
+        Algorithm::Sha512 => NarHashMode::Sha256AndSha512,
+    };
+    let mut writer = NarHashWriter::new(mode);
     let node = nix_compat::nar::writer::open(&mut writer)?;
     crate::local_build::write_path_to_nar(node, path)?;
-    Ok(writer.finish())
+    let digests = writer.finish();
+    let nar = NixHash::Sha256(digests.sha256.into());
+    let selected = match digests.sha512 {
+        Some(hash) => NixHash::Sha512(Box::new(hash.into())),
+        None => nar.clone(),
+    };
+    Ok((selected, nar, digests.size))
 }
 
 fn url_name(url: &str) -> Result<String> {

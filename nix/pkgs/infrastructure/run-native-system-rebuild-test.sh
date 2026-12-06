@@ -1,11 +1,15 @@
 #!/nix/system/profile/bin/bash
-# Real, offline guest acceptance: no bridge, fake boot bytes, or host build step.
+# Real guest acceptance: no bridge, fake boot bytes, or host build step. The
+# seed fetches pinned upstream sources over the network for the rebuild.
 set -Eeuo pipefail
 
 export PATH=/nix/system/profile/bin:/bin:/usr/bin
 export LD_LIBRARY_PATH=/nix/system/profile/lib:/usr/lib/rustc:/lib
 export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 RAYON_NUM_THREADS=4
 export RUST_BACKTRACE=1
+# Eval-time fetchGit uses the guest's git; crate downloads use Snix's rustls.
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+export GIT_SSL_CAINFO=$SSL_CERT_FILE
 # Keep isolation enabled by default. The caller may explicitly opt into trusted
 # bootstrap execution using the existing SNIX_NO_SANDBOX=1 escape hatch.
 
@@ -54,7 +58,7 @@ printf 'Native system bootstrap isolation: SNIX_NO_SANDBOX=%s\n' "${SNIX_NO_SAND
 # Pin external commands to immutable package paths before activation swaps the
 # profile. All parsing, assertions and loop control stay in this running Bash.
 if [[ -f $work/tools.sh ]]; then source "$work/tools.sh"; fi
-for cmd in ls mkdir cp cmp cat sleep llvm-readobj; do
+for cmd in ls mkdir cp cmp cat sleep git llvm-readobj; do
   resolved=$(command -v "$cmd") || fatal preflight-tools "missing $cmd"
   while [[ -L $resolved ]]; do
     target=$(link_target "$resolved") || fatal preflight-tools "cannot resolve $resolved"
@@ -120,6 +124,79 @@ unit_with_marker() {
   done
 }
 
+proof_esp_device() (
+  # The proof attaches exactly one virtio disk. Production callers supply a
+  # verified partition explicitly, and never infer the target from this glob.
+  shopt -s nullglob
+  local esps=(/scheme/disk.*_virtio_blk/0p0)
+  [[ ${#esps[@]} == 1 ]] || fatal "$phase-esp-device" 'expected one virtio ESP partition'
+  printf '%s\n' "${esps[0]}"
+)
+
+interrupted_output_retry() {
+  local fixture output marker hash info retry_dir
+  # Redox has no mktemp; the pinned mkdir fails if a previous run left this.
+  retry_dir=$work/interrupted-output-retry
+  mkdir "$retry_dir"
+  fixture=$retry_dir/retry.nix
+  marker=$retry_dir/mode
+  cat >"$fixture" <<NIX
+derivation {
+  name = "native-interrupted-output-proof";
+  system = "x86_64-unknown-redox";
+  builder = "/nix/system/profile/bin/bash";
+  args = [ "-c" ''
+    # Bash builtins only: the guest's multicall uutils need their own argv[0].
+    if [[ \$(<"$marker") == interrupt ]]; then
+      printf partial >"\$out"
+      kill -KILL "\$\$"
+    fi
+    printf complete >"\$out"
+  '' ];
+}
+NIX
+  output=$(eval_raw "(import $fixture).outPath")
+  hash=${output##*/}
+  info=/nix/var/snix/pathinfo/${hash%%-*}.json
+  # This fixture alone uses --no-sandbox so an external marker can change
+  # between invocations without changing the derivation or output path.
+  printf interrupt >"$marker"
+  if "$SNIX" build --no-sandbox --file "$fixture" >"$work/interrupted-build.out" 2>"$work/interrupted-build.err"; then
+    fatal interrupted-build 'killed builder unexpectedly succeeded'
+  fi
+  if [[ ! -f $output ]]; then
+    printf 'expected output: %s\n' "$output"
+    cat "$work/interrupted-build.out" "$work/interrupted-build.err"
+  fi
+  require interrupted-output-left-on-disk test "$(<"$output")" = partial
+  require interrupted-output-unregistered test ! -e "$info"
+  printf complete >"$marker"
+  "$SNIX" build --no-sandbox --file "$fixture" >"$work/retried-build.out" 2>"$work/retried-build.err" || {
+    cat "$work/retried-build.err"
+    fatal interrupted-build-retried 'retry failed'
+  }
+  require interrupted-build-retried test "$(<"$output")" = complete
+  require retried-output-registered test -f "$info"
+  printf interrupt >"$marker"
+  require retried-output-reused "$SNIX" build --no-sandbox --file "$fixture"
+  printf complete >"$marker"
+}
+
+wait_for_network() {
+  local list=/scheme/netcfg/ifaces/eth0/addr/list address attempt
+  for ((attempt = 0; attempt < 120; attempt++)); do
+    if [[ -f $list ]]; then
+      address=$(<"$list")
+      if [[ -n $address && $address != 0.0.0.0* && $address != "Not configured"* ]]; then
+        printf 'Guest network address: %s\n' "$address"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 seed_phase() {
   # Redox uutils does not provide sync. Use the real filesystem fsync operation,
   # compiled with the same offline guest toolchain as the native rebuild.
@@ -158,6 +235,9 @@ RUST
   cp /usr/lib/boot/kernel "$work/original-kernel"
   cp /usr/lib/boot/initfs "$work/original-initfs"
   original_id=$(json_value "$work/original.json" m.generation.id)
+  local esp
+  esp=$(proof_esp_device)
+  require seed-guest-efi-access "$SNIX" system boot "$original_id" --esp "$esp"
   original_hostname=$(</etc/hostname)
   # Older bootstrap manifests have no toplevel; activation deliberately uses
   # /etc/redox-system as their identity rather than leaving a native identity.
@@ -187,6 +267,9 @@ RUST
   nix_check driver-fixture 'builtins.elem "e1000d" m.configuration.hardware.networkDrivers && m.configuration.hardware.usbEnabled'
   [[ $failures == 0 ]] || exit 1
 
+  phase=interrupted-output-retry
+  interrupted_output_retry
+
   # Snapshot the store before the rebuild. Derive identity only from the actual
   # built manifest: Rust serializes absent config fields as null, so evaluating
   # our abbreviated input JSON separately could yield a different derivation.
@@ -200,7 +283,7 @@ RUST
   artifact configuration "$work/config.json"
 
   # Long native compilation is intentionally bounded by the host runner's timeout.
-  # Heartbeats retain observability without reading unbounded compiler logs.
+  # Heartbeats report the latest builder line without reading unbounded logs.
   run_rebuild() {
     local config=$1 label=$2 pid rc=0
     "$SNIX" system rebuild --config "$config" >"$work/$label.out" 2>"$work/$label.err" &
@@ -208,7 +291,11 @@ RUST
     while kill -0 "$pid" 2>/dev/null; do
       sleep 30
       if kill -0 "$pid" 2>/dev/null; then
-        printf '[native-system:%s] elapsed=%ss pid=%s\n' "$label" "$SECONDS" "$pid"
+        # Redox's seed has no tail; keep only the final line in Bash.
+        local last=
+        [[ ! -f $work/$label.err ]] || last=$(<"$work/$label.err")
+        last=${last##*$'\n'}
+        printf '[native-system:%s] elapsed=%ss pid=%s last=%s\n' "$label" "$SECONDS" "$pid" "${last:0:160}"
       fi
     done
     wait "$pid" || rc=$?
@@ -219,6 +306,64 @@ RUST
     fi
     return "$rc"
   }
+  require guest-network-address wait_for_network
+  # Fail fast, with output on the console, if guest HTTPS or source fetching
+  # cannot work, rather than inside the silent multi-hour rebuild.
+  bounded() {
+    local seconds=$1 pid i
+    shift
+    "$@" &
+    pid=$!
+    for ((i = 0; i < seconds; i++)); do
+      if ! kill -0 "$pid" 2>/dev/null; then
+        wait "$pid"
+        return
+      fi
+      if ((i % 30 == 29)); then printf '[bounded] %ss: %s\n' "$((i + 1))" "$1"; fi
+      sleep 1
+    done
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    printf '[bounded] timed out after %ss: %s\n' "$seconds" "$*"
+    return 124
+  }
+  phase=source-fetch-preflight
+  # A runner started with --source-mirror serves pristine sources at
+  # 10.0.2.100 and blocks every other address; the recipes read this variable.
+  local upstream_git
+  upstream_git=$(json_value /usr/src/native-kernel-rebuild/sources/pins.json m.bootloader.url)
+  if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+    export REDOX_SOURCE_MIRROR=http://10.0.2.100
+    upstream_git=$REDOX_SOURCE_MIRROR/${upstream_git#https://}
+    pass guest-source-mirror
+  fi
+  require guest-git-https bounded 300 git ls-remote "$upstream_git" HEAD
+  local sources='import /usr/src/native-kernel-rebuild/sources/guest.nix' part
+  # One bounded step per source so a stall names the fetch or patch it is in.
+  # userutils is the pinned checkout itself, fetched while evaluating its vendor.
+  for part in bootloaderVendor bootloader kernelVendor kernel initfsToolsVendor initfsTools \
+    baseVendor base bootstrapVendor bootstrap relibcVendor relibc llvmRuntimes ninja cpython ionVendor ion \
+    redoxfsVendor redoxfs netutilsVendor netutils userutilsVendor; do
+    require "guest-source-$part" bounded 1800 "$SNIX" build --expr "($sources).$part"
+  done
+  # Evaluate each graph piece, then the whole system, before the long build.
+  local recipe
+  for recipe in kernel bootloader; do
+    require "guest-eval-$recipe" bounded 900 "$SNIX" eval --raw \
+      --expr "(import /usr/src/native-kernel-rebuild/$recipe/build.nix).drvPath"
+  done
+  require guest-eval-system bounded 1800 "$SNIX" system rebuild --dry-run --config "$work/config.json"
+  # relibc and libc++ from the guest's sources, programs linked against them,
+  # ninja built against both and CPython against relibc, which the system
+  # graph links into the toplevel; named and bounded here.
+  require guest-relibc-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).relibcProof"
+  require guest-libcxx-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).libcxxProof"
+  require guest-ninja-proof bounded 7200 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).ninjaProof"
+  require guest-cpython-proof bounded 10800 "$SNIX" build \
+    --expr "(import /usr/src/nix-redox/userspace.nix).cpythonProof"
   phase=native-rebuild
   if run_rebuild "$work/config.json" rebuild; then
     pass native-system-rebuild
@@ -326,6 +471,77 @@ RUST
     check "initfs-storage-$driver-retained" contains "$work/initfs.dump" "\`$driver\`"
   done
   artifact initfs-dump "$work/initfs.dump"
+
+  # Programs linked against the guest-built relibc (not the seed's sysroot),
+  # taken from the toplevel the graph built; each runs bounded.
+  local relibc_proof="$expected/native-relibc-proof" program expected_output
+  require native-relibc-proof test -x "$relibc_proof/bin/hello-c-static"
+  run_to() {
+    local out=$1
+    shift
+    "$@" >"$out" 2>&1
+  }
+  for program in hello-c-static hello-c-dynamic hello-rust; do
+    case $program in
+    hello-rust) expected_output='relibc-native-proof: rust 1' ;;
+    *) expected_output='relibc-native-proof: c 1 1' ;;
+    esac
+    check "relibc-$program-runs" bounded 120 run_to "$work/relibc-$program.out" "$relibc_proof/bin/$program"
+    check "relibc-$program-output" test "$(<"$work/relibc-$program.out")" = "$expected_output"
+    artifact "relibc-$program" "$work/relibc-$program.out"
+  done
+  # The dynamic program's ld.so is the guest-built one, not the seed's /lib.
+  check relibc-dynamic-interpreter contains "$relibc_proof/hello-c-dynamic.elf" \
+    '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
+
+  # C++ programs linked against the guest-built libc++ and relibc.
+  local libcxx_proof="$expected/native-libcxx-proof"
+  require native-libcxx-proof test -x "$libcxx_proof/bin/hello-cxx-static"
+  for program in hello-cxx-static hello-cxx-dynamic; do
+    check "libcxx-$program-runs" bounded 120 run_to "$work/libcxx-$program.out" "$libcxx_proof/bin/$program"
+    check "libcxx-$program-output" test "$(<"$work/libcxx-$program.out")" = 'libcxx-native-proof: caught 1'
+    artifact "libcxx-$program" "$work/libcxx-$program.out"
+  done
+  check libcxx-dynamic-interpreter contains "$libcxx_proof/hello-cxx-dynamic.elf" \
+    '-relibc-native/x86_64-unknown-redox/lib/ld64.so.1]'
+
+  # The guest-built ninja: its version, then build.ninja's three steps
+  # (compile, link and run a C program against the guest-built relibc) in a
+  # fresh copy of the proof's project, then a second run with nothing to do.
+  # bin/ holds ninja and the `sh` it runs each command with.
+  local ninja_proof="$expected/native-ninja-proof" ninja_dir="$work/ninja-project.$$"
+  require native-ninja-proof test -x "$ninja_proof/bin/ninja"
+  run_ninja() { PATH="$ninja_proof/bin:$PATH" "$ninja_proof/bin/ninja" "$@"; }
+  check ninja-version-runs bounded 120 run_to "$work/ninja-version.out" run_ninja --version
+  check ninja-version test "$(<"$work/ninja-version.out")" = "$(<"$ninja_proof/version.out")"
+  mkdir -p "$ninja_dir"
+  cp "$ninja_proof/project/hello.c" "$ninja_proof/project/build.ninja" "$ninja_dir/"
+  check ninja-build-runs bounded 600 run_to "$work/ninja-build.out" run_ninja -C "$ninja_dir"
+  check ninja-build-steps contains "$work/ninja-build.out" '[3/3] ./hello > hello.out'
+  check ninja-build-output test "$(<"$ninja_dir/hello.out")" = 'ninja-native-proof: built'
+  check ninja-rebuild-runs bounded 120 run_to "$work/ninja-rebuild.out" run_ninja -C "$ninja_dir"
+  check ninja-rebuild-no-work contains "$work/ninja-rebuild.out" 'ninja: no work to do.'
+  artifact ninja-build "$work/ninja-build.out"
+  artifact ninja-rebuild "$work/ninja-rebuild.out"
+
+  # The guest-built CPython: `python3 -c` printing a computed value, the
+  # proof's modules.py as -c's program (math, _struct, select over a pipe and
+  # subprocess running python3 as a child) and its proof.py script, each with
+  # the output the proof's own run checked.
+  local cpython_proof="$expected/native-cpython-proof" python
+  python="$cpython_proof/cpython/bin/python3"
+  require native-cpython-proof test -x "$python"
+  check cpython-compute-runs bounded 120 run_to "$work/cpython-compute.out" \
+    "$python" -c 'print(sum(i * i for i in range(10)))'
+  check cpython-compute-output test "$(<"$work/cpython-compute.out")" = 285
+  check cpython-modules-runs bounded 300 run_to "$work/cpython-modules.out" \
+    "$python" -c "$(<"$cpython_proof/modules.py")"
+  check cpython-modules-output test "$(<"$work/cpython-modules.out")" = "$(<"$cpython_proof/modules.out")"
+  check cpython-subprocess contains "$work/cpython-modules.out" 'subprocess 0 redox 42'
+  check cpython-script-runs bounded 120 run_to "$work/cpython-script.out" "$python" "$cpython_proof/proof.py" redox
+  check cpython-script-output test "$(<"$work/cpython-script.out")" = "script redox ('the', 3) f9845f79878081c8"
+  artifact cpython-modules "$work/cpython-modules.out"
+  artifact cpython-script "$work/cpython-script.out"
 
   # Compare actual init consumer files against the generated root-files tree,
   # including content and removal. An /etc shadow copy alone is insufficient:
@@ -481,8 +697,10 @@ request_restart() {
   [[ $failures == 0 ]] || exit 1
   require "$next-restart-efi" test -f "$efi"
   printf '%s\n' "$next" >"$work/phase"
-  # The host installs this exact stored EFI into the existing disk's ESP; this
-  # is not a claim that production guest activation includes an ESP installer.
+  local esp id
+  esp=$(proof_esp_device)
+  id=$(json_value "$manifest" m.generation.id)
+  require "$next-guest-efi-installed" "$SNIX" system boot "$id" --esp "$esp"
   # The seed keeps PCI configuration inside initfs; only the native generation
   # also materializes it under /etc. Flush the active tree, not optional leaves.
   "$work/flush" "$work" /etc /usr/lib/boot /usr/lib/init.d "$efi"

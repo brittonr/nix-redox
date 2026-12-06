@@ -55,3 +55,16 @@ else
     echo "FUNC_TEST:if-else:FAIL"
 end
 
+# Test: exec whose initial stack (argv, envp, auxv) spans more than one page.
+# Exec maps each further page of the new stack MAP_FIXED over the last; the
+# kernel used to lock the new address space twice there and freeze.
+echo "x" > /tmp/func_exec_arg
+let many = $repeat("/tmp/func_exec_arg " 1000)
+let args = [ @split(many) ]
+let lines = $(cat @args | wc -l)
+rm /tmp/func_exec_arg
+if test $trim(lines) = "1000"
+    echo "FUNC_TEST:exec-multipage-stack:PASS"
+else
+    echo "FUNC_TEST:exec-multipage-stack:FAIL:got $lines"
+end

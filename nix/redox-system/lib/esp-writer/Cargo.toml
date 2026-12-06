@@ -1,0 +1,8 @@
+[package]
+name = "redox-esp-writer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Every path fits in 8.3, and this release correctly encodes the FAT32 root parent.
+fatfs = { package = "starry-fatfs", version = "=0.4.1-preview.2", default-features = false, features = ["std"] }

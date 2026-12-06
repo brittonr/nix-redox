@@ -569,15 +569,11 @@ let
       snixUpstreamSource = import ../pkgs/infrastructure/snix-upstream-source.nix {
         pkgs = hostPkgs;
       };
-      # Compose snix-redox source with upstream crates.
-      # The build plan references "upstream/{crate}" paths relative to the
-      # workspace root, so we need upstream/ to exist inside the source tree.
-      snixCombinedSrc = hostPkgs.runCommand "snix-redox-combined-src" { } ''
-        cp -r ${../../snix-redox} $out
-        chmod -R u+w $out
-        rm -f $out/upstream
-        cp -r ${snixUpstreamSource} $out/upstream
-      '';
+      # Same source tree as the guest bundle and host unit tests.
+      snixCombinedSrc = import ../pkgs/infrastructure/snix-combined-src.nix {
+        pkgs = hostPkgs;
+        snix-redox-src = ../../snix-redox;
+      };
       compiledSnix = mkCrossPackage {
         pname = "snix-redox";
         src = snixCombinedSrc;
@@ -1147,6 +1143,10 @@ let
 
   redox-patch = import ../pkgs/userspace/patch-redox.nix cLibCommon;
 
+  redox-nasm = import ../pkgs/userspace/nasm-redox.nix cLibCommon;
+
+  redox-cbindgen = import ../pkgs/userspace/cbindgen-redox.nix standaloneCommon;
+
   redox-rustc = import ../pkgs/userspace/rustc-redox.nix (
     cLibCommon
     // {
@@ -1222,6 +1222,16 @@ let
     inherit (redoxLib) stubLibs;
   };
 
+  dso-fault-test = import ../pkgs/userspace/dso-fault-test.nix {
+    inherit
+      pkgs
+      lib
+      redoxTarget
+      ;
+    inherit (modularPkgs.system) relibc;
+    inherit (redoxLib) stubLibs;
+  };
+
   # === Per-crate ion build (unit2nix) ===
   ionPerCrate = mkCrossPackage {
     pname = "ion-shell";
@@ -1230,10 +1240,10 @@ let
     member = "ion-shell";
     extraCrateOverrides = {
       ion-shell = _: {
-        # build.rs reads git_revision.txt; without it, tries `git rev-parse`
+        # The patch shared with the guest build, including the
+        # git_revision.txt build.rs reads instead of running `git rev-parse`.
         postPatch = ''
-          ${pkgs.python3}/bin/python3 ${../pkgs/userspace/patches/ion/read-capability.py} .
-          echo "nix-build" > git_revision.txt
+          patch -p1 < ${../pkgs/infrastructure/native-sources/ion.patch}
         '';
       };
       # decimal crate compiles C code (decQuad.c) via cc crate.
@@ -1525,6 +1535,8 @@ in
       redox-sed
       redox-patch
       redox-cmake
+      redox-nasm
+      redox-cbindgen
       ;
 
     # Self-hosting: LLVM + Rust toolchain
@@ -1537,6 +1549,7 @@ in
       lld-wrapper
       proc-dump
       waitpid-stress
+      dso-fault-test
       ;
 
     # Infrastructure (needed by module system)
@@ -1578,6 +1591,7 @@ in
         redoxLib
         modularPkgs
         ;
+      inherit (env) config;
     };
     # Parameterized kernel builder for custom syscall debug variants.
     # Usage: mkKernelSyscallDebug { debugProcesses = ["cargo" "rustc"]; }

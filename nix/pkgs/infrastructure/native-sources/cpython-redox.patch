@@ -1,0 +1,56 @@
+CPython for Redox (native-userspace-build.nix's cpython): applied after
+nixpkgs' python3 patches to the release nixpkgs builds (cpython-pin.nix).
+configure accepts the x86_64-unknown-redox host for the host-side run that
+writes cpython/ (the cpython-source-agreement check); the guest compiles
+without configure. The module fixes are for relibc's headers.
+
+--- a/configure
++++ b/configure
+@@ -4067,6 +4067,9 @@ then
+ 	*-*-wasi*)
+ 	    ac_sys_system=WASI
+ 	    ;;
++	*-*-redox*)
++	    ac_sys_system=Redox
++	    ;;
+ 	*)
+ 		# for now, limit cross builds to known configurations
+ 		MACHDEP="unknown"
+@@ -4531,6 +4534,9 @@ printf "%s\n" "$IPHONEOS_DEPLOYMENT_TARGET" >&6; }
+ 	wasm32-*-* | wasm64-*-*)
+ 		_host_ident=$host_cpu
+ 		;;
++	*-*-redox*)
++		_host_ident=$host_cpu
++		;;
+ 	*)
+ 		# for now, limit cross builds to known configurations
+ 		MACHDEP="unknown"
+--- a/Modules/resource.c
++++ b/Modules/resource.c
+@@ -6,6 +6,10 @@
+ #include <errno.h>                // errno
+ #include <string.h>
+ #include <sys/resource.h>         // getrusage()
++#if !defined(RLIM_NLIMITS) && defined(RLIMIT_NLIMITS)
++// relibc names the count only RLIMIT_NLIMITS (glibc and musl define both).
++#  define RLIM_NLIMITS RLIMIT_NLIMITS
++#endif
+ #include <unistd.h>               // getpagesize()
+ #include <internal/pycore_long.h> // _PyLong_IsNegative()
+ 
+--- a/Modules/selectmodule.c
++++ b/Modules/selectmodule.c
+@@ -63,6 +63,12 @@ extern void bzero(void *, int);
+ #include <sys/types.h>
+ #endif
+ 
++// fd_set, FD_SETSIZE and select(): POSIX declares them in <sys/select.h>,
++// which glibc's and musl's <sys/types.h> include, but relibc's does not.
++#ifdef HAVE_SYS_SELECT_H
++#include <sys/select.h>
++#endif
++
+ #ifdef MS_WINDOWS
+ #  ifndef WIN32_LEAN_AND_MEAN
+ #    define WIN32_LEAN_AND_MEAN

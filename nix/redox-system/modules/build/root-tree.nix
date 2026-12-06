@@ -94,6 +94,15 @@ let
       # Always copy bin/
       if [ -d "${pkg}/bin" ]; then
         cp -r "${pkg}/bin" "$pkg_store/bin"
+        chmod u+w "$pkg_store/bin"
+        # Wrapper packages (snix) link into build outputs the image does not
+        # contain; copy those binaries so the store path is usable in Redox.
+        for f in "$pkg_store/bin/"*; do
+          target=$(readlink "$f" || true)
+          case "$target" in
+            /nix/store/*) rm "$f"; cp -L "${pkg}/bin/$(basename "$f")" "$f" ;;
+          esac
+        done
       fi
       ${lib.optionalString (cfg.isSelfHostingPkg pkg) ''
         # Full runtime package: retain libraries, helpers, data and notices.

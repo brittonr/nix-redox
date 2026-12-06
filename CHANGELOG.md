@@ -8,6 +8,32 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The in-guest build path is recorded in
+  `docs/self-hosting/inguest-build-path.md`: extend the guest-native graph from
+  the seed image, keep host-only runners and publishing out of scope, and move
+  source preparation into the guest through #33. The host cross-build, host
+  Snix tests and the guest source bundle now share
+  `snix-combined-src.nix`; `checks.x86_64-linux.snix-source-agreement` fails if
+  the guest tree diverges. An opt-in `snix-second-build-test` has the installed
+  guest-built Snix build Snix again from source.
+
+- Guest-built Snix installs as a system package. `snix system rebuild
+  --source` builds the package with the seed compiler, switches the
+  generation, and the self-hosting test replaces `/bin/snix` with the
+  installed binary and verifies `--version` and `eval`. A focused
+  `snix-install-test` covers the `$out`-literal package source, `$out`
+  builder argument, stale-profile rejection, generation switch, and guest
+  binary. The installed guest-built Snix then runs the next
+  `snix system rebuild --source` (generation 3). Self-hosting test: 90/90
+  pass.
+
+- Native recipes resolve their builder tools from the seed's store paths.
+  `stage0-tools.nix` maps the seed manifest to bash, uutils, rustc, LLVM,
+  lld-wrapper, make and the sysroot; the kernel, bootloader, initfs-tools,
+  Snix, ripgrep, cc-dependency and workspace recipes consume those paths
+  instead of `/nix/system/profile`, so changing a seed tool changes the
+  derivation hash.
+
 - Snix evaluates flake inputs as flakes. Every lock node reachable from the
   root is wired recursively with `self`, `sourceInfo`, `inputs`, `outputs`,
   `_type`, and lock `rev`/`shortRev`/`lastModified`/`narHash` metadata;
@@ -43,6 +69,16 @@ All notable changes to this project are documented here. The format follows
   actions, package transfer and the playground's explicit guest execution.
 
 ### Changed
+
+- The guest Snix build generates its protobuf Rust modules from the bundled
+  descriptor sets with `prost` and `tonic-build`. The host-generated
+  `generated-protos` sources and the bundle copy step are gone; guest builds no
+  longer need `protoc`.
+
+- The guest Snix self-build no longer forces one Cargo job, one codegen unit,
+  `panic=abort`, no debuginfo or the serial curve25519 backend. It builds with
+  Cargo's defaults at four jobs; `self-hosting-test` passes 87/87 with the
+  resulting 455-crate build and source rebuild.
 
 - The guest Snix self-build compiles every proc-macro crate from the real
   vendored sources instead of local shims. Full guest builds of the real
@@ -106,6 +142,37 @@ All notable changes to this project are documented here. The format follows
   contents and build outputs are identical.
 
 ### Fixed
+
+- The Snix host test check includes the protobuf build dependencies and the
+  Git tools required by its local-repository fixtures.
+
+- The native install-media proof extracts the finished image from a stopped
+  creator disk, checks its length and SHA-256, and boots it independently
+  under OVMF without `-kernel`.
+
+- Native LLVM uses the declared Redox host triple instead of invoking
+  `config.guess` when the host triple is already known.
+
+- Redox CMake parses signed and exponent-form numeric comparisons correctly,
+  including the `-1` index used by LLVM's thread-library discovery.
+
+- `snix build` writes builder logs to stderr, leaving stdout for output paths
+  even when prerequisites print progress.
+
+- Snix scans build outputs in fixed-size chunks and hashes NARs incrementally.
+  Registering a disk image no longer requires allocating its full size.
+
+- The native LLVM toolchain file supplies relibc and libc++ to CMake's nested
+  compiler checks as well as the final build.
+
+- Snix local builders get valid EOF on stdin instead of inheriting the caller's
+  console or pipe. A Redox guest probe ran Clang and checked EOF in both cases.
+- VM proofs ignore the host's `LD_LIBRARY_PATH`, which could otherwise mix
+  incompatible libraries into the pinned QEMU executable.
+
+- Self-hosting success indexes require a passing check between the matching
+  suite start and completion. Quoted markers and out-of-order checks no longer
+  overwrite earlier receipts.
 
 - `builtins.removeAttrs` forces each key before string coercion, so flake
   wiring that passes thunked input names no longer panics with

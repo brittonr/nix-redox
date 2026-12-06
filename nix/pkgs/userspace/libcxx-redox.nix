@@ -366,6 +366,9 @@ pkgs.stdenv.mkDerivation {
     du -sh $out/lib/*.a 2>/dev/null || echo "no libs"
   '';
 
+  # The guest prepares the same tree (flake check libcxx-source-agreement).
+  passthru = { inherit src wcharCompat; };
+
   meta = {
     description = "LLVM libc++ (C++ standard library) for Redox OS";
     license = lib.licenses.asl20;
