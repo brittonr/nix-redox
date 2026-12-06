@@ -216,7 +216,10 @@ pkgs.stdenv.mkDerivation {
   version = "3.31.0";
 
   inherit src;
-  patches = [ ./patches/cmake-libuv-redox.patch ];
+  patches = [
+    ./patches/cmake-libuv-redox.patch
+    ./patches/cmake-numeric-conditions.patch
+  ];
   dontFixup = true;
 
   nativeBuildInputs = with pkgs; [

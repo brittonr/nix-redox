@@ -442,6 +442,21 @@ final static executables. That fixture does not prove the full LLVM build.
 The proof app and LLVM source mirror both evaluate from committed revision
 `4b28b6d` without relying on any dirty-worktree changes.
 
+The second offline run reached `FindThreads` after the runtime-link fix.
+`FindPackageHandleStandardArgs` took the extended branch for a legacy call:
+a focused Redox probe showed that `list(FIND)` returned `-1` but numeric
+`EQUAL` rejected it. CMake used `sscanf("%lg")` for that comparison, and the
+pinned relibc scanner did not accept a leading sign. Captures:
+`aspen3:/var/tmp/redox-llvm-proof-f4152/capture-round2/` and
+`/var/tmp/redox-standalone-proof.sTfnGy6i/cmake-numeric/compare-capture/`.
+
+With `strtod` for numeric operands, the patched CMake 3.31.0 passed the
+focused QEMU/KVM check: `-1` and signed exponent comparisons succeeded,
+nonnumeric input did not compare equal to zero, and the same legacy
+`FindPackageHandleStandardArgs` signature accepted a found package. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/round4/numeric-capture/`.
+This verifies the parser fix, not the full LLVM build.
+
 ## Native install-media registration
 
 The clean creator built the guest relibc, Python and `redoxfs-ar`, and the

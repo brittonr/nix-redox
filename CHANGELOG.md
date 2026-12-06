@@ -146,6 +146,9 @@ All notable changes to this project are documented here. The format follows
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 
+- Redox CMake parses signed and exponent-form numeric comparisons correctly,
+  including the `-1` index used by LLVM's thread-library discovery.
+
 - `snix build` writes builder logs to stderr, leaving stdout for output paths
   even when prerequisites print progress.
 

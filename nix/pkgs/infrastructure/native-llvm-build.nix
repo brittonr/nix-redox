@@ -43,6 +43,10 @@ let
       # libuv's process and filesystem functions with failure stubs. LLVM's
       # configure cannot be emulated by hand without omitting build targets.
       cat > "$TMPDIR/cmake-capabilities.cmake" <<'CMAKE'
+      cmake_minimum_required(VERSION 3.31)
+      if(NOT -1 EQUAL -1 OR NOT -1.25e2 LESS -1 OR "not-a-number" EQUAL 0)
+        message(FATAL_ERROR "CMake numeric comparisons are not functional on Redox")
+      endif()
       file(MAKE_DIRECTORY "$ENV{TMPDIR}/cmake-probe")
       file(WRITE "$ENV{TMPDIR}/cmake-probe/input" "file-works")
       file(READ "$ENV{TMPDIR}/cmake-probe/input" input)
