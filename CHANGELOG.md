@@ -150,6 +150,9 @@ All notable changes to this project are documented here. The format follows
   creator disk, checks its length and SHA-256, and boots it independently
   under OVMF without `-kernel`.
 
+- Native LLVM uses the declared Redox host triple instead of invoking
+  `config.guess` when the host triple is already known.
+
 - Redox CMake parses signed and exponent-form numeric comparisons correctly,
   including the `-1` index used by LLVM's thread-library discovery.
 

@@ -1,3 +1,19 @@
+diff --git a/llvm/cmake/config-ix.cmake b/llvm/cmake/config-ix.cmake
+--- a/llvm/cmake/config-ix.cmake
++++ b/llvm/cmake/config-ix.cmake
+@@ -524,8 +524,10 @@ endif()
+ 
+ # By default, we target the host, but this can be overridden at CMake
+ # invocation time.
+-include(GetHostTriple)
+-get_host_triple(LLVM_INFERRED_HOST_TRIPLE)
++if(NOT DEFINED LLVM_HOST_TRIPLE)
++  include(GetHostTriple)
++  get_host_triple(LLVM_INFERRED_HOST_TRIPLE)
++endif()
+ 
+ set(LLVM_HOST_TRIPLE "${LLVM_INFERRED_HOST_TRIPLE}" CACHE STRING
+     "Host on which LLVM binaries will run")
 diff --git a/lld/CMakeLists.txt b/lld/CMakeLists.txt
 --- a/lld/CMakeLists.txt
 +++ b/lld/CMakeLists.txt

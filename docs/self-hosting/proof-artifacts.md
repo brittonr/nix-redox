@@ -441,6 +441,8 @@ fixture with the Redox archives linked both `try_compile` probes and both
 final static executables. That fixture does not prove the full LLVM build.
 The proof app and LLVM source mirror both evaluate from committed revision
 `4b28b6d` without relying on any dirty-worktree changes.
+The `native-llvm-proof` derivation also evaluates from the pushed commit
+`afbd957`. This checks the entrypoint, not the compiler build.
 
 The second offline run reached `FindThreads` after the runtime-link fix.
 `FindPackageHandleStandardArgs` took the extended branch for a legacy call:
@@ -456,6 +458,15 @@ nonnumeric input did not compare equal to zero, and the same legacy
 `FindPackageHandleStandardArgs` signature accepted a found package. Capture:
 `/var/tmp/redox-standalone-proof.sTfnGy6i/round4/numeric-capture/`.
 This verifies the parser fix, not the full LLVM build.
+
+The next guest run found Threads successfully and reached LLVM host detection.
+It stopped producing serial output after GNU `config.guess` could not find
+`sed` or identify the system, and the runner timed out. Capture and stopped
+guest disk: `aspen3:/var/tmp/redox-llvm-proof-f4152/capture-round3/`.
+The native recipe now passes `LLVM_HOST_TRIPLE=x86_64-unknown-redox`. Its
+pinned LLVM patch skips the inference script only when a host triple is
+already supplied. A host CMake smoke of the patched module passed with an
+explicit Redox triple and with ordinary Linux host detection.
 
 ## Native install-media registration
 

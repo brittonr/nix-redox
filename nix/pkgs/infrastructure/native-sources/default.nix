@@ -214,8 +214,7 @@ let
         snix/build/protos/rpc_build.proto
     '' ];
   };
-  # Apply the local Redox linker-flavor selection after selecting the pinned
-  # fork's LLVM, Clang, LLD, CMake modules and third-party support.
+  # Apply host-triple and linker-flavor changes to the pinned LLVM toolchain.
   llvmNative = derivation {
     name = "llvm-native-source";
     inherit system;
