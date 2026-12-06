@@ -29,12 +29,13 @@ impl Disk for Partition {
 
 fn extract() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args().skip(1);
-    let usage = "usage: redoxfs-extract DISK OFFSET_BYTES SIZE_BYTES /ABSOLUTE/PATH OUTPUT";
+    let usage = "usage: redoxfs-extract DISK OFFSET_BYTES SIZE_BYTES /ABSOLUTE/PATH OUTPUT [EXPECTED_BYTES]";
     let disk = args.next().ok_or(usage)?;
     let offset: u64 = args.next().ok_or(usage)?.parse()?;
     let size: u64 = args.next().ok_or(usage)?.parse()?;
     let path = args.next().ok_or(usage)?;
     let destination = args.next().ok_or(usage)?;
+    let expected_bytes = args.next().map(|bytes| bytes.parse::<u64>()).transpose()?;
     if args.next().is_some() {
         return Err(usage.into());
     }
@@ -47,19 +48,20 @@ fn extract() -> std::result::Result<(), Box<dyn std::error::Error>> {
         return Err("path must be absolute with no empty or relative components".into());
     }
     let mut fs = FileSystem::open(Partition { file, offset, size }, None, None, false)?;
-    let mut output = File::create(destination)?;
     fs.tx(|tx| {
         let mut ptr = TreePtr::<Node>::root();
         for component in path.split('/').skip(1) {
             ptr = tx.find_node(ptr, component)?.ptr();
         }
         let node = tx.read_tree(ptr)?;
-        if !node.data().is_file() {
+        let file_bytes = node.data().size();
+        if !node.data().is_file() || expected_bytes.is_some_and(|expected| expected != file_bytes) {
             return Err(Error::new(EINVAL));
         }
+        let mut output = File::create(&destination).map_err(|_| Error::new(EIO))?;
         let mut offset = 0;
         let mut buffer = [0u8; 65536];
-        while offset < node.data().size() {
+        while offset < file_bytes {
             let count = tx.read_node_inner(&node, offset, &mut buffer)?;
             if count == 0 {
                 return Err(Error::new(EIO));
@@ -67,9 +69,8 @@ fn extract() -> std::result::Result<(), Box<dyn std::error::Error>> {
             output.write_all(&buffer[..count]).map_err(|_| Error::new(EIO))?;
             offset += count as u64;
         }
-        Ok(())
+        output.sync_all().map_err(|_| Error::new(EIO))
     })?;
-    output.sync_all()?;
     Ok(())
 }
 

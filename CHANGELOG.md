@@ -146,6 +146,10 @@ All notable changes to this project are documented here. The format follows
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 
+- The native install-media proof extracts the finished image from a stopped
+  creator disk, checks its length and SHA-256, and boots it independently
+  under OVMF without `-kernel`.
+
 - Redox CMake parses signed and exponent-form numeric comparisons correctly,
   including the `-1` index used by LLVM's thread-library discovery.
 

@@ -487,6 +487,35 @@ returned one usable store path with both diagnostic lines on stderr, and
 the piped invocation still gave its builder EOF. Capture:
 `/var/tmp/redox-standalone-proof.sTfnGy6i/round3/focus3-capture/`.
 
+A separate cold creator run with the stream fix finished the guest relibc,
+CPython and `redoxfs-ar` prerequisites but reached its four-hour timeout before
+export. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/round3/media-capture/`.
+It is not a successful cold-run receipt.
+
+A resumed creator then built and registered a 4,506,779,648-byte GPT image.
+The TCP transfer ended 481 bytes short and did not produce a serial digest
+receipt. The runner rejected it before firmware boot. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/media-exec-recovery/capture/`.
+The complete guest image remained in the stopped creator's RedoxFS.
+
+## Native install-media firmware boot
+
+The resumed QEMU/KVM proof passed **6/6**. The creator had built and registered
+the 4,506,779,648-byte GPT image in its store. It reported the path, length,
+and SHA-256 using guest-built CPython. The host stopped the creator and read
+the file from its RedoxFS partition without mounting or modifying the disk.
+The extractor rejected an incorrect declared length before creating a file.
+The extracted image matched the guest's digest and prepared generation manifest.
+
+A separate VM attached only a copy of that image, used fresh OVMF with no
+`-kernel`, and reached the serial login. It confirmed generation 1 and the
+expected bootloader, kernel, and initfs. Capture and retained `redox.img`:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/media-offline/capture/`.
+SHA-256: `2cc627d7bbc1303caa321d8403c6a9ae6d802f8cce3f872a153f9fc835e98228`.
+This uses the guest-built image on a resumed creator disk, not a passing
+cold creator run from a clean revision.
+
 ## Standalone VM generation boots
 
 The working-tree flake template passed a four-boot QEMU/KVM smoke. `switch`

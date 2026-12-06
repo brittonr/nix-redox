@@ -178,10 +178,13 @@ prepared root tree, partition sizes, and the selected bootloader, kernel and
 initfs. It formats and populates a FAT32 ESP, archives the root tree with
 `redoxfs-ar`, and assembles a new GPT image without opening the booted disk.
 The caller supplies the complete system closure, generation manifest and
-matching `/usr/lib/boot` copies in the root tree. Linux fixture checks verified
-the FAT32 layout, boot-file contents, and both GPT partition payloads. A Redox
-guest build from a real generation and a separate OVMF boot without `-kernel`
-are still required to verify the image end to end.
+matching `/usr/lib/boot` copies in the root tree. The host prepares that
+generation fixture; Redox creates the ESP, archives the root, and writes the
+GPT image. The proof extracts the completed file from the stopped creator
+and checks its declared length and SHA-256 before booting a copy under fresh
+OVMF without `-kernel`. The resumed proof reached the serial login with
+the expected generation and boot components. See the
+[firmware boot receipt](proof-artifacts.md#native-install-media-firmware-boot).
 
 ## Scope
 
@@ -198,8 +201,8 @@ Built in the guest:
 - the system generation and its package profile;
 - Snix from a nix-redox checkout, plus source packages selected by
   `snix system rebuild --source`;
-- the fallback EFI executable can be installed by the guest; creating a
-  fresh disk image and partitioning it on Redox remain open in #37.
+- the fallback EFI executable can be installed by the guest, and the opt-in
+  media recipe can assemble a fresh GPT disk for a prepared generation.
 
 Host-only outputs remain the QEMU and Cloud Hypervisor runners, browser assets
 and WASM engines, binary-cache publishing, and the initial seed image.
