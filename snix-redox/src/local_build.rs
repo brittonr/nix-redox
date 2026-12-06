@@ -33,9 +33,9 @@ use std::process::Command;
 use std::os::unix::fs::PermissionsExt;
 
 use nix_compat::nixbase32;
-use nix_compat::store_path::{STORE_DIR, StorePath};
-use sha2::{Digest, Sha256};
+use nix_compat::store_path::{ENCODED_DIGEST_SIZE, STORE_DIR, StorePath};
 
+use crate::nar::{NarHashMode, NarHashWriter};
 use crate::pathinfo::{self, PathInfo, PathInfoDb};
 use crate::sandbox;
 use snix_build::buildservice::{BuildConstraints, BuildRequest};
@@ -905,15 +905,12 @@ fn topological_sort(
 /// Serializes the path into the NAR (Nix ARchive) format and hashes the
 /// result. This matches `nix hash path --type sha256` output.
 pub fn nar_hash_path(path: &Path) -> io::Result<(String, u64)> {
-    let mut buf: Vec<u8> = Vec::new();
-    let nar = nix_compat::nar::writer::open(&mut buf)?;
+    let mut writer = NarHashWriter::new(NarHashMode::Sha256);
+    let nar = nix_compat::nar::writer::open(&mut writer)?;
     write_path_to_nar(nar, path)?;
 
-    let hash = Sha256::digest(&buf);
-    let nar_hash = format!("sha256:{:x}", hash);
-    let nar_size = buf.len() as u64;
-
-    Ok((nar_hash, nar_size))
+    let digests = writer.finish();
+    Ok((format!("sha256:{:x}", digests.sha256), digests.size))
 }
 
 /// Recursively serialize a filesystem path into NAR format.
@@ -1081,7 +1078,7 @@ pub fn scan_references(
 
     let scanner = snix_castore::refscan::ReferenceScanner::new(hashes);
 
-    scan_path_with_scanner(path, &scanner)?;
+    scan_path_with_scanner(path, &scanner, &mut [0; REFERENCE_SCAN_BYTES])?;
 
     // Map matched indices back to store paths.
     let found: BTreeSet<String> = scanner
@@ -1092,20 +1089,37 @@ pub fn scan_references(
     Ok(found)
 }
 
+const REFERENCE_SCAN_BYTES: usize = 64 * 1024;
+const REFERENCE_OVERLAP: usize = ENCODED_DIGEST_SIZE - 1;
+
 /// Recursively feed file/symlink content to the Wu-Manber scanner.
 fn scan_path_with_scanner(
     path: &Path,
     scanner: &snix_castore::refscan::ReferenceScanner<String>,
+    buf: &mut [u8; REFERENCE_SCAN_BYTES],
 ) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
 
     if meta.is_file() {
-        let content = fs::read(path)?;
-        scanner.scan(&content);
+        let mut file = fs::File::open(path)?;
+        let mut carry = 0;
+        loop {
+            let count = match file.read(&mut buf[carry..]) {
+                Ok(0) => break,
+                Ok(count) => count,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error),
+            };
+            let end = carry + count;
+            scanner.scan(&buf[..end]);
+            // Keep just enough bytes to match a digest split by the next read.
+            carry = end.min(REFERENCE_OVERLAP);
+            buf.copy_within(end - carry..end, 0);
+        }
     } else if meta.is_dir() {
         for entry in fs::read_dir(path)? {
             let entry = entry?;
-            scan_path_with_scanner(&entry.path(), scanner)?;
+            scan_path_with_scanner(&entry.path(), scanner, buf)?;
         }
     } else if meta.file_type().is_symlink() {
         let target = fs::read_link(path)?;
@@ -1536,6 +1550,33 @@ mod tests {
         let refs = scan_references(&dir, &candidates).unwrap();
         assert_eq!(refs.len(), 1);
         assert!(refs.contains(&store_path));
+    }
+
+    #[test]
+    fn scan_keeps_matches_across_reads_but_not_across_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("pkg");
+        fs::create_dir(&dir).unwrap();
+        let crossing = "1b9jydsiygi6jhlz2dxbrxi6b4m1rn4r";
+        let split_across_files = "2c8kzfrjzhi7jkmz3fxcsyj7c5n2sp5s";
+        let store_path = format!("/nix/store/{crossing}-dep");
+        let mut large = vec![0; REFERENCE_SCAN_BYTES - 11];
+        large.extend_from_slice(crossing.as_bytes());
+        fs::write(dir.join("image"), large).unwrap();
+        let (first, second) = split_across_files.as_bytes().split_at(16);
+        fs::write(dir.join("part1"), first).unwrap();
+        fs::write(dir.join("part2"), second).unwrap();
+        let candidates = HashMap::from([
+            (crossing.to_owned(), store_path.clone()),
+            (
+                split_across_files.to_owned(),
+                format!("/nix/store/{split_across_files}-not-a-dep"),
+            ),
+        ]);
+        assert_eq!(
+            scan_references(&dir, &candidates).unwrap(),
+            BTreeSet::from([store_path]),
+        );
     }
 
     #[test]
