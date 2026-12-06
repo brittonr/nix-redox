@@ -78,12 +78,21 @@ let
   # which replaces upstream's.
   bootstrapLock = ./bootstrap-Cargo.lock;
   relibcUpstream = fetch pins.relibc;
-  # The host's fetchgit hash is for a sparse checkout; fetchGit here pins the
-  # same commit, then copies only the directories needed for LLVM/Clang/LLD.
-  llvmNativeUpstream = builtins.fetchGit {
-    url = upstream pins.llvm-native.url;
-    inherit (pins.llvm-native) rev;
-  };
+  # A dumb HTTP mirror needs only the pinned source, not the fork's history.
+  # The offline archive is the same fixed-output sparse tree as the host pin.
+  llvmNativeUpstream =
+    if mirror == null then builtins.fetchGit {
+      inherit (pins.llvm-native) url ref rev;
+    } else derivation {
+      name = "llvm-redox-pinned-source";
+      system = "builtin";
+      builder = "builtin:fetchurl";
+      url = "${mirror}/llvm-native/${pins.llvm-native.rev}.tar.gz";
+      unpack = true;
+      outputHashMode = "recursive";
+      outputHashAlgo = "sha256";
+      outputHash = pins.llvm-native.sparseNarHash;
+    };
   # Fetched while building, like rust-src: an LLVM release tarball and the
   # LLVM libc headers libc++ includes, each checked against llvm-pin.nix.
   llvmRelease = name: derivation {

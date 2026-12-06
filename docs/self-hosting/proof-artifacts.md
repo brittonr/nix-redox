@@ -11,10 +11,13 @@ These host-side wrappers create capture artifacts automatically:
 - `nix run .#self-hosting-test -- --verbose`
 - `nix run .#kernel-rebuild-test -- --qemu --accel kvm --verbose`
 - `TMPDIR=/var/tmp nix run .#native-rebuild-test -- --qemu --accel kvm --verbose`
+- `nix run .#native-llvm-proof -- --source-mirror /var/tmp/redox-llvm-mirror --verbose`
 
 The kernel and native rebuild tests fetch pinned sources from inside the guest.
 Their QEMU runs attach a user-mode network (SLiRP) and need host internet access;
 Cloud Hypervisor runs have no guest network and cannot run them.
+The LLVM proof requires a mirror populated by `native-llvm-source-mirror`.
+It uses the same capture format but does not replace the three-boot proof.
 
 Each wrapper creates a timestamped run directory under `/var/tmp/redox-self-hosting-captures/` unless `REDOX_CAPTURE_DIR` overrides it.
 
@@ -416,6 +419,39 @@ native Clang 21 toolchain: direct frontend compile/link/runtime, integrated-driv
 compilation, and signal-register compile/link/runtime. The signal binary exits
 zero and prints `signal registers preserved`. This focused result does not
 replace a complete self-hosting suite result.
+
+## Snix local builder stdin
+
+A focused QEMU/KVM capture passed **2/2**. A foreground init service and a CLI
+invocation with caller bytes on a pipe each ran a Snix derivation. Both builders
+could duplicate stdin, read EOF instead of caller data, and run the seed Clang
+21.1.2. The patched VM runner launched the pinned QEMU 10.2.2 despite the host's
+library override. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/stdin-proof/isolation-capture/`.
+This checks builder startup, not the full native relibc or LLVM build.
+
+## Native LLVM configure
+
+The first offline run with the stdin fix built the guest relibc, libc++, Ninja
+and CPython prerequisites and reached LLVM configure. CMake's initial C link
+contained `crt0.o` but no `libc.a`; LLD reported `undefined symbol: relibc_start_v1`.
+Capture: `aspen3:/var/tmp/redox-llvm-proof-f4152/capture/`.
+With the runtime libraries initialized in the toolchain file, a host CMake
+fixture with the Redox archives linked both `try_compile` probes and both
+final static executables. That fixture does not prove the full LLVM build.
+
+## Native install-media registration
+
+The clean creator built the guest relibc, Python and `redoxfs-ar`, and the
+4 GiB root-partition builder exited successfully. Snix then hit an OOM in
+guest kernel page allocation while registering the image. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/media-fixed/clean-env-console.log`.
+Output registration now bounds reference-scan memory and hashes NAR bytes
+without retaining the archive in memory.
+The pinned offline Cargo fixture passed all 35 local-build tests, including
+references crossing a read boundary, plus both CLI NAR compatibility tests.
+The latter check exact SHA-256, SHA-512 and archive size against the upstream
+writer, and reject unsupported filesystem nodes.
 
 ## Public graphical and headless launch checks
 

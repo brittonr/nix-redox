@@ -20,6 +20,7 @@ KNOWN_FLOWS = [
     "snix-sandbox-test",
     "kernel-rebuild-test",
     "native-rebuild-test",
+    "native-llvm-proof",
 ]
 MILESTONE_RE = re.compile(r"✓ \[(.*?)\] (.+)$")
 

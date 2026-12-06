@@ -159,6 +159,19 @@ execution. The seed's CMake 3.31.0 now uses libuv's POSIX poll backend rather
 than process and filesystem stubs. A focused Redox VM probe verified file
 write, copy, hard and symbolic links, and captured a child process's exit
 status, stdout and stderr. LLVM itself is not part of the default native rebuild.
+The generated CMake toolchain file initializes the C and C++ runtime libraries
+for the main build and its isolated `try_compile` projects. LLVM configures as
+a native build, so TableGen runs inside the same guest build tree.
+
+Run the focused LLVM proof with a pinned source mirror. It builds the compiler,
+linker and `llvm-config` in the guest and uses them to compile, link and run C
+and C++ programs. The LLVM mirror adds the host pin's sparse source archive;
+the guest checks its unpacked NAR hash without fetching the fork's Git history.
+
+```sh
+nix run .#native-llvm-source-mirror -- /var/tmp/redox-llvm-mirror
+nix run .#native-llvm-proof -- --source-mirror /var/tmp/redox-llvm-mirror --verbose
+```
 
 The opt-in `/usr/src/nix-redox/create-install-media.nix` recipe accepts a
 prepared root tree, partition sizes, and the selected bootloader, kernel and

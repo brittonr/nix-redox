@@ -238,6 +238,12 @@ in
       meta.description = "Build and activate a complete native Redox system graph without the Linux bridge";
     };
 
+    native-llvm-proof = {
+      type = "app";
+      program = "${self'.packages.native-llvm-proof}/bin/functional-test";
+      meta.description = "Build LLVM, Clang and LLD in Redox and compile, link and run C and C++ probes";
+    };
+
     multi-user-test = {
       type = "app";
       program = "${self'.packages.multi-user-test}/bin/functional-test";

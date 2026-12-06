@@ -1024,6 +1024,35 @@ let
     auditCommand = "${auditNativeKernelRebuildBundle}/bin/audit-native-kernel-rebuild-bundle ${nativeKernelRebuildBundle}";
   };
 
+  nativeLlvmProofSystem = mkSystem {
+    modules = [ ../redox-system/profiles/native-llvm-proof.nix ];
+    extraPkgs = extraPkgs // {
+      native-system-bundle = nativeSystemBundle;
+      native-kernel-rebuild-bundle = nativeKernelRebuildBundle;
+    };
+  };
+  nativeLlvmProof = wrapFunctionalTest {
+    base = mkFunctionalTest {
+      diskImage = nativeLlvmProofSystem.diskImage;
+      inherit bootloader;
+      memoryMB = 8192;
+      cpus = 4;
+      defaultTimeout = 43200;
+      qemuExtraArgs = guestSourceNetArgs;
+      defaultMode = "qemu";
+    };
+    label = "native-llvm-proof";
+  };
+  nativeSourceMirror =
+    includeLlvm:
+    import ../pkgs/infrastructure/native-source-mirror.nix {
+      inherit pkgs includeLlvm;
+      bundles = [
+        nativeKernelRebuildBundle
+        snixSourceBundle
+      ];
+    };
+
   # Parallel build test: JOBS=1 baseline + JOBS=2 validation
   parallelBuildTestSystem = mkSystem {
     modules = [ ../redox-system/profiles/parallel-build-test.nix ];
@@ -1360,14 +1389,10 @@ in
     redox-native-rebuild-test = nativeRebuildTestSystem.diskImage;
     redox-native-seed = nativeSeedSystem.diskImage;
     native-rebuild-test = nativeRebuildTest;
-    # `nix run .#native-source-mirror -- DIR`, then `--source-mirror DIR`.
-    native-source-mirror = import ../pkgs/infrastructure/native-source-mirror.nix {
-      inherit pkgs;
-      bundles = [
-        nativeKernelRebuildBundle
-        snixSourceBundle
-      ];
-    };
+    redox-native-llvm-proof = nativeLlvmProofSystem.diskImage;
+    native-llvm-proof = nativeLlvmProof;
+    native-source-mirror = nativeSourceMirror false;
+    native-llvm-source-mirror = nativeSourceMirror true;
 
     redox-snix-compile-test = snixCompileTestSystem.diskImage;
     snix-compile-test = snixCompileTest;

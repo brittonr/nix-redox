@@ -29,7 +29,6 @@ in
   # libc++, libc++abi and libunwind: LLVM release tarballs and libc headers.
   llvm = import ./llvm-pin.nix;
   # Compiler, Clang and LLD from the same Redox fork as the host toolchain.
-  # The Git revision pins the complete checkout (not the host's sparse NAR).
   llvm-native = import ./llvm-native-pin.nix;
   # Ninja: nixpkgs' release tarball.
   ninja = import ./ninja-pin.nix;

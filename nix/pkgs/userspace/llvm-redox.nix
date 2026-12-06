@@ -37,24 +37,13 @@ let
   nm = "${pkgs.llvmPackages.bintools-unwrapped}/bin/llvm-nm";
   ld = "${pkgs.llvmPackages.lld}/bin/ld.lld";
 
+  sourcePin = import ../infrastructure/native-sources/llvm-native-pin.nix;
+
   src = pkgs.fetchgit {
-    url = "https://gitlab.redox-os.org/redox-os/llvm-project.git";
-    rev = "9c9daa44c511740a37eff408c46c2553885625ca";
-    hash = "sha256-LtdjcUWLJCEcuBOCy+a/ybtZzBPRdqNeJ2NyXfcxNo4=";
+    inherit (sourcePin) url rev sparseCheckout;
+    hash = sourcePin.sparseNarHash;
     fetchSubmodules = false;
     # Identical checkout to libcxx-redox: one pinned compiler/runtime source.
-    sparseCheckout = [
-      "llvm"
-      "clang"
-      "lld"
-      "cmake"
-      "third-party"
-      "libcxx"
-      "libcxxabi"
-      "libunwind"
-      "libc"
-      "runtimes"
-    ];
   };
 
   # CMake toolchain file for native (host) tablegen builds

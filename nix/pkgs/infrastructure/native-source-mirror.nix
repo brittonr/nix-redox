@@ -2,12 +2,22 @@
 # guest recipes fetch (pinned git repositories, crates, rust-src), laid out as
 # HOST/PATH. Runners serve it with `--source-mirror DIR` for offline proofs.
 # Each run fetches only what is missing and verifies every file and revision.
-{ pkgs, bundles }:
+{ pkgs, bundles, includeLlvm ? false }:
+let
+  llvmPin = import ./native-sources/llvm-native-pin.nix;
+  llvmSource = pkgs.fetchgit {
+    inherit (llvmPin) url rev sparseCheckout;
+    hash = llvmPin.sparseNarHash;
+    fetchSubmodules = false;
+  };
+  name = if includeLlvm then "native-llvm-source-mirror" else "native-source-mirror";
+in
 pkgs.writeShellApplication {
-  name = "native-source-mirror";
-  runtimeInputs = [ pkgs.git pkgs.curl pkgs.jq pkgs.coreutils ];
+  inherit name;
+  runtimeInputs = [ pkgs.git pkgs.curl pkgs.jq pkgs.coreutils ]
+    ++ pkgs.lib.optionals includeLlvm [ pkgs.gnutar pkgs.gzip ];
   text = ''
-    [ $# -eq 1 ] || { echo "usage: native-source-mirror DIR" >&2; exit 2; }
+    [ $# -eq 1 ] || { echo "usage: ${name} DIR" >&2; exit 2; }
     out=$(realpath -m -- "$1")
     mkdir -p "$out"
     manifest=$(mktemp)
@@ -50,6 +60,20 @@ pkgs.writeShellApplication {
       fi
       mv "$file.part" "$file"
     done
+
+    ${pkgs.lib.optionalString includeLlvm ''
+      llvmArchive="$out/llvm-native/${llvmPin.rev}.tar.gz"
+      if [ ! -f "$llvmArchive" ]; then
+        echo "mirror: packing pinned LLVM source ${llvmPin.rev}"
+        mkdir -p "$(dirname "$llvmArchive")"
+        part=$(mktemp "$llvmArchive.XXXXXXXX")
+        trap 'rm -f -- "$manifest" "$part"' EXIT
+        src=${llvmSource}
+        tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner \
+          -C "$(dirname "$src")" -cf - "$(basename "$src")" | gzip -n -3 >"$part"
+        mv -T -- "$part" "$llvmArchive"
+      fi
+    ''}
 
     touch "$out/redox-source-mirror"
     echo "mirror: $(jq '.git | length' "$manifest") repositories, $(jq '.files | length' "$manifest") files in $out"

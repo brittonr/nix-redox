@@ -22,7 +22,8 @@ let
     ++ (if has "netutils.patch" then [ set.netutilsVendor set.userutilsVendor ] else [ ])
     ++ (if has "esp-writer-Cargo.lock" then [ set.espWriterVendor ] else [ ])
     ++ (if has "snix-redox/Cargo.lock" then [ set.snixVendor set.snixProtosVendor ] else [ ]);
-  gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues pins);
+  # LLVM uses a sparse source archive from the opt-in LLVM mirror command.
+  gitPins = builtins.filter (pin: pin ? rev) (builtins.attrValues (removeAttrs pins [ "llvm-native" ]));
   # The LLVM release tarballs and libc headers (llvm-pin.nix) for libc++.
   llvmFiles =
     if has "llvm-runtimes.patch" then
