@@ -143,6 +143,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The Snix host test check includes the protobuf build dependencies and the
+  Git tools required by its local-repository fixtures.
+
 - Snix scans build outputs in fixed-size chunks and hashes NARs incrementally.
   Registering a disk image no longer requires allocating its full size.
 

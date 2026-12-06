@@ -454,6 +454,10 @@ The pinned offline Cargo fixture passed all 35 local-build tests, including
 references crossing a read boundary, plus both CLI NAR compatibility tests.
 The latter check exact SHA-256, SHA-512 and archive size against the upstream
 writer, and reject unsupported filesystem nodes.
+The Nix host check (`checks.x86_64-linux.snix-test`) also passed: 660 passed,
+0 failed, 1 ignored. Its protobuf build scripts now declare `prost`, and the
+sandboxed Git tests have both `git` and its `which` lookup helper.
+Capture: `/var/tmp/redox-standalone-proof.sTfnGy6i/round2/host-gate-verified.ElnKO4/host-test.log`.
 
 ## Public graphical and headless launch checks
 
