@@ -58,19 +58,26 @@ let
       CMAKE
       ${cmake}/bin/cmake -P "$TMPDIR/cmake-capabilities.cmake"
 
+      # CMake re-reads the toolchain in each try_compile project. Command-line
+      # CMAKE_<LANG>_STANDARD_LIBRARIES alone disappear in those projects.
+      # Leave the system name to the running Redox host so LLVM builds and
+      # executes TableGen in this tree rather than a cross-build subproject.
+      cat > "$TMPDIR/llvm-toolchain.cmake" <<'CMAKE'
+      set(CMAKE_C_STANDARD_LIBRARIES_INIT "${cLibraries}")
+      set(CMAKE_CXX_STANDARD_LIBRARIES_INIT "${cxxLibraries}")
+      CMAKE
+
       mkdir -p "$TMPDIR/build"
       cd "$TMPDIR/build"
       ${cmake}/bin/cmake -S "$source/llvm" -B . -G Ninja \
         -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX="$out" \
-        -DCMAKE_SYSTEM_NAME=Generic -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+        "-DCMAKE_TOOLCHAIN_FILE=$TMPDIR/llvm-toolchain.cmake" \
         -DCMAKE_C_COMPILER="${clang}" -DCMAKE_CXX_COMPILER="${clang}" \
         -DCMAKE_C_COMPILER_TARGET=${target} -DCMAKE_CXX_COMPILER_TARGET=${target} \
         -DCMAKE_AR=${tools.llvm}/bin/llvm-ar -DCMAKE_RANLIB=${tools.llvm}/bin/llvm-ranlib \
         -DCMAKE_NM=${tools.llvm}/bin/llvm-nm -DCMAKE_LINKER=${linker} \
         "-DCMAKE_C_FLAGS=${cFlags}" "-DCMAKE_CXX_FLAGS=${cxxFlags}" \
         "-DCMAKE_EXE_LINKER_FLAGS=${linkFlags}" \
-        "-DCMAKE_C_STANDARD_LIBRARIES=${cLibraries}" \
-        "-DCMAKE_CXX_STANDARD_LIBRARIES=${cxxLibraries}" \
         -DPython3_EXECUTABLE=${cpython}/bin/python3 \
         '-DLLVM_ENABLE_PROJECTS=clang;lld' -DLLVM_TARGETS_TO_BUILD=X86 \
         -DLLVM_DEFAULT_TARGET_TRIPLE=${target} -DLLVM_TARGET_ARCH=x86_64 \
