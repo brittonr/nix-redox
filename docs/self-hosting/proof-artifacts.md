@@ -472,6 +472,20 @@ returned one usable store path with both diagnostic lines on stderr, and
 the piped invocation still gave its builder EOF. Capture:
 `/var/tmp/redox-standalone-proof.sTfnGy6i/round3/focus3-capture/`.
 
+## Standalone VM generation boots
+
+The working-tree flake template passed a four-boot QEMU/KVM smoke. `switch`
+selected generation 1, and `run` booted it with a nonexistent `--flake`
+argument, demonstrating that boot did not evaluate the config again. `test`
+booted the changed configuration without selecting it, creating generation 2,
+or creating a persistent disk. A second `switch` selected generation 2;
+`run --persist` booted it and created its writable disk. `rollback` reselected
+generation 1, and another `run` booted it without the generation 2 marker.
+
+Capture: `/var/tmp/redox-standalone-proof.sTfnGy6i/`, with `boot-1.log`,
+`test-2.log`, `run-2.log`, `rollback-1.log`, and `generations.json`. This
+checks the local template changes; it is not a receipt for the published flake.
+
 ## Public graphical and headless launch checks
 
 The literal public runners are exercised, not custom VMM commands. Capture
