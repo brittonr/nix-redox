@@ -146,6 +146,9 @@ All notable changes to this project are documented here. The format follows
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 
+- `snix build` writes builder logs to stderr, leaving stdout for output paths
+  even when prerequisites print progress.
+
 - Snix scans build outputs in fixed-size chunks and hashes NARs incrementally.
   Registering a disk image no longer requires allocating its full size.
 

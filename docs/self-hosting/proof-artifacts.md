@@ -459,6 +459,19 @@ The Nix host check (`checks.x86_64-linux.snix-test`) also passed: 660 passed,
 sandboxed Git tests have both `git` and its `which` lookup helper.
 Capture: `/var/tmp/redox-standalone-proof.sTfnGy6i/round2/host-gate-verified.ElnKO4/host-test.log`.
 
+## Snix build result streams
+
+With streaming registration, the resumed creator finished both the 4 GiB
+root partition and the GPT image. Export did not start: `snix build` mixed
+the root archiver's progress with the output path. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/media-fixed/resumed-artifacts/`.
+
+Snix now sends both builder streams to stderr and reserves stdout for
+output paths. The focused QEMU/KVM smoke passed **2/2**: the `--file` build
+returned one usable store path with both diagnostic lines on stderr, and
+the piped invocation still gave its builder EOF. Capture:
+`/var/tmp/redox-standalone-proof.sTfnGy6i/round3/focus3-capture/`.
+
 ## Public graphical and headless launch checks
 
 The literal public runners are exercised, not custom VMM commands. Capture

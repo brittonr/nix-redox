@@ -525,25 +525,29 @@ fn build_derivation_inner(
                 })
         });
 
+        // Both builder streams are diagnostics. Reserve stdout for the
+        // requested output paths, including when a dependency logs progress.
         let stdout_thread = stdout_pipe.map(|mut pipe| {
             std::thread::Builder::new()
                 .name("build-stdout-reader".to_string())
                 .spawn(move || {
-                    let mut buf = Vec::new();
+                    let mut bytes = 0_usize;
+                    let mut stderr_open = true;
                     let mut chunk = [0u8; 8192];
                     loop {
                         match pipe.read(&mut chunk) {
                             Ok(0) => break,
                             Ok(n) => {
-                                buf.extend_from_slice(&chunk[..n]);
-                                let mut stdout = std::io::stdout().lock();
-                                let _ = stdout.write_all(&chunk[..n]);
-                                let _ = stdout.flush();
+                                bytes = bytes.saturating_add(n);
+                                if stderr_open {
+                                    stderr_open =
+                                        io::stderr().lock().write_all(&chunk[..n]).is_ok();
+                                }
                             }
                             Err(_) => break,
                         }
                     }
-                    buf
+                    bytes
                 })
         });
 
@@ -566,7 +570,7 @@ fn build_derivation_inner(
             .map_err(|e| BuildError::Io(format!("waiting for builder '{}': {e}", drv.builder)))?;
 
         // Join reader threads (they should have gotten EOF by now).
-        let stdout_data = stdout_thread
+        let stdout_bytes = stdout_thread
             .and_then(|r| r.ok())
             .and_then(|h| h.join().ok())
             .unwrap_or_default();
@@ -579,13 +583,13 @@ fn build_derivation_inner(
             "buildfs: builder {} exited status={:?} stdout_bytes={} stderr_bytes={}",
             drv_name,
             status,
-            stdout_data.len(),
+            stdout_bytes,
             stderr_data.len()
         );
 
         (
             status,
-            stdout_data.len(),
+            stdout_bytes,
             String::from_utf8_lossy(&stderr_data).into_owned(),
         )
     };
@@ -1323,18 +1327,15 @@ pub fn run_with_options(
     // Print output paths. Explicit flush required — stdout is fully
     // buffered when redirected to a file, and Redox's exit handlers
     // may not flush the buffer reliably.
-    {
-        use std::io::Write;
-        let mut out = std::io::stdout().lock();
-        for (name, path) in &result.outputs {
-            if result.outputs.len() == 1 {
-                let _ = writeln!(out, "{path}");
-            } else {
-                let _ = writeln!(out, "{name}: {path}");
-            }
+    let mut out = io::stdout().lock();
+    for (name, path) in &result.outputs {
+        if result.outputs.len() == 1 {
+            writeln!(out, "{path}")?;
+        } else {
+            writeln!(out, "{name}: {path}")?;
         }
-        let _ = out.flush();
     }
+    out.flush()?;
 
     Ok(())
 }

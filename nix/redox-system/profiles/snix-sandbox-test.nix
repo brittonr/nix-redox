@@ -35,13 +35,29 @@ let
 
     # ── snix-build-simple: baseline (no cargo) ──
     /nix/system/profile/bin/bash -c '
-      /bin/snix build --expr "derivation { name = \"simple\"; builder = \"/nix/system/profile/bin/bash\"; args = [\"-c\" \"echo hello > \\\$out\"]; system = \"x86_64-unknown-redox\"; }" >/tmp/simple-out 2>/tmp/simple-err
+      cat > /tmp/simple.nix << '"'"'NIX'"'"'
+derivation {
+  name = "simple";
+  builder = "/nix/system/profile/bin/bash";
+  args = [ "-c" "echo builder-stdout; echo builder-stderr >&2; echo hello > $out" ];
+  system = "x86_64-unknown-redox";
+}
+NIX
+      /bin/snix build --file /tmp/simple.nix >/tmp/simple-out 2>/tmp/simple-err
       EXIT=$?
-      OUTPUT=$(while IFS= read -r line; do case $line in /nix/store/*) printf '%s' "$line"; break;; esac; done < /tmp/simple-out)
-      if [ $EXIT -eq 0 ] && [ -f "$OUTPUT" ]; then
+      OUTPUT=$(cat /tmp/simple-out)
+      saw_stdout=no saw_stderr=no
+      while IFS= read -r line; do
+        case "$line" in
+          builder-stdout) saw_stdout=yes ;;
+          builder-stderr) saw_stderr=yes ;;
+        esac
+      done < /tmp/simple-err
+      if [[ $EXIT -eq 0 && $OUTPUT == /nix/store/* && -f $OUTPUT && $(<"$OUTPUT") == hello &&
+        $saw_stdout == yes && $saw_stderr == yes ]]; then
         echo "FUNC_TEST:snix-simple:PASS"
       else
-        echo "FUNC_TEST:snix-simple:FAIL:exit=$EXIT"
+        echo "FUNC_TEST:snix-simple:FAIL:expected stdout path and both builder logs on stderr; exit=$EXIT"
         cat /tmp/simple-err 2>/dev/null | head -20 >&2
       fi
     '
