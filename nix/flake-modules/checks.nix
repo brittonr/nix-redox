@@ -650,8 +650,12 @@ let
       touch "$out"
     '';
 
-    # snix host-side unit tests (502 tests, runs on linux, no VM needed)
+    # Host unit tests, including local Git fixtures, run without a VM.
     snix-test = snixHostTests.test.check."snix-redox".overrideAttrs (old: {
+      nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+        pkgs.git
+        pkgs.which
+      ];
       # Upstream snix-glue Fetcher::new() creates a reqwest Client that
       # needs CA certificates (rustls-platform-verifier). Tests don't do HTTP
       # but reqwest panics without certs at client init.
