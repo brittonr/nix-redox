@@ -170,8 +170,9 @@ All notable changes to this project are documented here. The format follows
 - VM proofs ignore the host's `LD_LIBRARY_PATH`, which could otherwise mix
   incompatible libraries into the pinned QEMU executable.
 
-- Only completed proof suites with passing checks can refresh the self-hosting
-  success index. Help invocations and empty captures leave prior receipts intact.
+- Self-hosting success indexes require a passing check between the matching
+  suite start and completion. Quoted markers and out-of-order checks no longer
+  overwrite earlier receipts.
 
 - `builtins.removeAttrs` forces each key before string coercion, so flake
   wiring that passes thunked input names no longer panics with

@@ -675,6 +675,22 @@ let
     bootloader-build = packages.bootloader;
     base-build = packages.base;
 
+    unwind-stub-archives =
+      let
+        inherit (self'.legacyPackages.redoxEnv.redoxLib) stubLibs;
+      in
+      pkgs.runCommand "check-unwind-stub-archives" { } ''
+        set -euo pipefail
+        for archive in \
+          ${stubLibs}/lib/lib{gcc,gcc_eh,unwind}.a \
+          ${packages.redox-sysroot}/sysroot/lib/lib{gcc,gcc_eh}.a; do
+          echo "Checking $archive"
+          ${lib.getExe' pkgs.llvmPackages.llvm "llvm-nm"} --format=posix --defined-only --extern-only "$archive" \
+            | ${lib.getExe pkgs.gawk} -f ${../../scripts/check-unwind-stubs.awk}
+        done
+        touch "$out"
+      '';
+
     # Userspace packages
     ion-build = packages.ion;
     uutils-build = packages.uutils;

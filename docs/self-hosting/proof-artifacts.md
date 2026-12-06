@@ -86,10 +86,10 @@ Successful proof wrappers refresh these repo files:
 - `docs/self-hosting/latest-success.json`
 - `docs/self-hosting/latest-success.md`
 
-Index entries require a zero exit status, suite start and completion markers,
-at least one passing check, and no failing checks. A zero exit without those
-markers or checks (for example `--help`) is `incomplete`, not a proof. Failed,
-timed-out, and incomplete runs keep their captures without replacing the index.
+Only a zero-exit capture with an ordered start, passing check and completion
+from the same serial protocol can update the indexes. A recognized failure
+anywhere vetoes publication. The [capture regression test](../../scripts/test-self-hosting-proof-capture.py)
+exercises non-passing, crossed and multi-boot logs against both indexes.
 
 ## Notes for evidence and roadmap docs
 

@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -23,6 +24,8 @@ KNOWN_FLOWS = [
     "native-llvm-proof",
 ]
 MILESTONE_RE = re.compile(r"✓ \[(.*?)\] (.+)$")
+SUITE_MARKER_RE = re.compile(r"(FUNC|NET)_TESTS_(START|COMPLETE)")
+TEST_EVENT_RE = re.compile(r"(FUNC|NET)_TEST:([^:]+):(PASS|FAIL|SKIP)(?::(.*))?")
 
 
 class ProofVerdict(str, Enum):
@@ -30,6 +33,12 @@ class ProofVerdict(str, Enum):
     FAIL = "fail"
     TIMEOUT = "timeout"
     INCOMPLETE = "incomplete"
+
+
+@dataclass(frozen=True)
+class SerialEvidence:
+    test_counts: dict[str, Any]
+    completed_passing_suite: bool
 
 
 def now_local() -> datetime:
@@ -113,39 +122,44 @@ def git_metadata(repo_root: Path) -> dict[str, Any]:
     return meta
 
 
-def parse_test_counts(serial_text: str) -> dict[str, Any]:
+def parse_serial_evidence(serial_text: str) -> SerialEvidence:
     counts = {"pass": 0, "fail": 0, "skip": 0, "total": 0}
     failures: list[str] = []
-    markers = {
-        "tests_started": "FUNC_TESTS_START" in serial_text or "NET_TESTS_START" in serial_text,
-        "tests_complete": "FUNC_TESTS_COMPLETE" in serial_text or "NET_TESTS_COMPLETE" in serial_text,
-    }
+    tests_started = False
+    tests_complete = False
+    completed_passing_suite = False
+    open_suites: dict[str, bool] = {}
     for raw_line in serial_text.splitlines():
         line = raw_line.strip()
-        if not (line.startswith("FUNC_TEST:") or line.startswith("NET_TEST:")):
+        if marker := SUITE_MARKER_RE.fullmatch(line):
+            protocol, phase = marker.groups()
+            if phase == "START":
+                tests_started = True
+                # A combined cold-boot log can start again before it closes.
+                open_suites.setdefault(protocol, False)
+            else:
+                tests_complete = True
+                completed_passing_suite = open_suites.pop(protocol, False) or completed_passing_suite
             continue
-        parts = line.split(":", 2)
-        if len(parts) != 3:
+        if not (event := TEST_EVENT_RE.fullmatch(line)):
             continue
-        _prefix, name, rest = parts
-        result = None
-        reason = ""
-        for candidate in ("PASS", "FAIL", "SKIP"):
-            if rest.startswith(candidate):
-                result = candidate.lower()
-                reason = rest[len(candidate):].lstrip(" :")
-                break
-        if result is None:
-            continue
-        counts[result] += 1
+        protocol, name, status, reason = event.groups()
+        counts[status.lower()] += 1
         counts["total"] += 1
-        if result == "fail":
-            failures.append(f"{name}: {reason}" if reason else name)
-    return {
-        **counts,
-        **markers,
-        "failure_lines": failures[:10],
-    }
+        if status == "PASS" and protocol in open_suites:
+            open_suites[protocol] = True
+        elif status == "FAIL" and len(failures) < 10:
+            detail = reason.lstrip(" :") if reason else ""
+            failures.append(f"{name}: {detail}" if detail else name)
+    return SerialEvidence(
+        test_counts={
+            **counts,
+            "tests_started": tests_started,
+            "tests_complete": tests_complete,
+            "failure_lines": failures,
+        },
+        completed_passing_suite=completed_passing_suite,
+    )
 
 
 def parse_artifacts(serial_text: str) -> dict[str, str]:
@@ -210,14 +224,12 @@ def parse_runner_metadata(runner_text: str) -> dict[str, Any]:
     return meta
 
 
-def detect_verdict(exit_code: int, tests: dict[str, Any], runner_text: str) -> ProofVerdict:
-    if tests["fail"]:
+def detect_verdict(exit_code: int, evidence: SerialEvidence, runner_text: str) -> ProofVerdict:
+    if evidence.test_counts["fail"]:
         return ProofVerdict.FAIL
     if exit_code == 0:
-        if tests["tests_started"] and tests["tests_complete"] and tests["pass"] > 0:
-            return ProofVerdict.PASS
-        return ProofVerdict.INCOMPLETE
-    if "TESTS DID NOT COMPLETE" in runner_text and not tests["tests_complete"]:
+        return ProofVerdict.PASS if evidence.completed_passing_suite else ProofVerdict.INCOMPLETE
+    if "TESTS DID NOT COMPLETE" in runner_text and not evidence.test_counts["tests_complete"]:
         return ProofVerdict.TIMEOUT
     return ProofVerdict.FAIL
 
@@ -441,10 +453,11 @@ def cmd_finalize(args: argparse.Namespace) -> int:
 
     runner_text = read_text(runner_path)
     serial_text = read_text(serial_path)
-    tests = parse_test_counts(serial_text)
+    evidence = parse_serial_evidence(serial_text)
+    tests = evidence.test_counts
     artifacts = parse_artifacts(serial_text)
     runner = parse_runner_metadata(runner_text)
-    verdict = detect_verdict(args.exit_code, tests, runner_text)
+    verdict = detect_verdict(args.exit_code, evidence, runner_text)
 
     summary = {
         "schema_version": SCHEMA_VERSION,

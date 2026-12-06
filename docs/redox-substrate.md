@@ -38,44 +38,10 @@ under `nix/flake-modules` or package implementation directories.
 
 ## Primitive plan shape
 
-A minimal primitive plan looks like:
-
-```nix
-let
-  subnetPrefixLength = 64;
-in
-{
-  services.exampled = {
-    description = "Example substrate service";
-    command = "/bin/exampled";
-    argv = [ "--flag" "value with spaces" ];
-    type = "nowait";
-    wantedBy = "rootfs";
-    after = [ "smolnetd" ];
-    environment.EXAMPLE_MODE = "substrate";
-  };
-
-  networking = {
-    enable = true;
-    mode = "static";
-    hostname = "redox-substrate";
-    dns = [ "2001:4860:4860::8888" ];
-    searchDomains = [ "svc.example" "example" ];
-    defaultRouter = "2001:db8::1";
-    interfaces.eth0.addresses = [
-      { address = "2001:db8::10"; prefixLength = subnetPrefixLength; gateway = "2001:db8::1"; }
-    ];
-  };
-
-  filesystem = {
-    directories = [ "/srv/example" ];
-    files."etc/redox-substrate.txt".text = "hello\n";
-  };
-}
-```
-
-The checked fixture in `examples/substrate-consumer/` uses this shape and imports
-only the public substrate value supplied by the caller.
+Start with the checked [primitive plan](../examples/substrate-consumer/primitive-plan.nix)
+and its [public API consumer](../examples/substrate-consumer/default.nix). The
+[substrate checks](../nix/tests/substrate.nix) build that fixture and exercise
+rejected inputs.
 
 ## Reproducible VM proof artifacts
 

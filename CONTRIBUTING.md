@@ -51,12 +51,6 @@ structure. Avoid introducing a second convention for the same job.
 ## Style and checks
 
 - Format with `nix fmt` (treefmt). The repository uses `nixfmt-rfc-style`.
-- Keep Nix expressions pure and pinned. Do not add `path:` flake inputs; CI and
-  public users cannot fetch them.
-- New source files under flake-referenced paths must be tracked by Git before
-  `nix build` sees them.
-- Preserve the per-function object split in the unwind stub libraries. A single
-  object reintroduces the unwind-poisoning failure described in the source.
 - Do not commit build logs, local capture paths, credentials, tokens, or
   machine-specific configuration. Sanitize logs before attaching them.
 

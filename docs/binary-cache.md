@@ -26,14 +26,9 @@ image assembly may still run on the client even when its outputs are cached.
 
 ## Publishing
 
-The cache name and auth token are configured as the repository variable
-`CACHIX_CACHE_NAME` and secret `CACHIX_AUTH_TOKEN`. The **Binary cache**
-workflow runs on every push to `main` and builds `.#redox-minimal` and
-`.#redox-graphical` for each supported Nix version under `cachix watch-exec`.
-
-To publish from a fork, create a token with write access and set the same
-variable and secret. If a token is missing, the workflow logs a warning and
-skips cleanly.
+For a fork, set the `CACHIX_CACHE_NAME` repository variable and a cache-write
+token in `CACHIX_AUTH_TOKEN`. See the [Binary cache workflow](../.github/workflows/cache.yml)
+for the current Nix versions, build outputs and closure publication steps.
 
 ## Use the cache
 

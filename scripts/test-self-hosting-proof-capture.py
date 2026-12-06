@@ -48,12 +48,36 @@ class CaptureTest(unittest.TestCase):
                 ("partial", START + PASS, 0, "runner", "incomplete"),
                 ("no-start", PASS + COMPLETE, 0, "runner", "incomplete"),
                 ("skip", START + "FUNC_TEST:guest-boot:SKIP\n" + COMPLETE, 0, "runner", "incomplete"),
+                ("marker-chatter", "log: " + START + PASS + "expected " + COMPLETE, 0, "runner", "incomplete"),
+                ("late-pass", START + COMPLETE + PASS, 0, "runner", "incomplete"),
+                ("early-pass", PASS + START + COMPLETE, 0, "runner", "incomplete"),
+                ("reversed", COMPLETE + START + PASS, 0, "runner", "incomplete"),
+                ("crossed-markers", START + PASS + "NET_TESTS_COMPLETE\n", 0, "runner", "incomplete"),
+                ("crossed-result", START + "NET_TEST:network:PASS\n" + COMPLETE, 0, "runner", "incomplete"),
+                ("bad-status", START + "FUNC_TEST:checked:PASSED\n" + COMPLETE, 0, "runner", "incomplete"),
                 ("guest-failure", START + "FUNC_TEST:guest-boot:FAIL\n" + COMPLETE, 0, "runner", "fail"),
                 ("host-failure", START + PASS + COMPLETE, 1, "runner", "fail"),
+                ("late-failure", START + PASS + COMPLETE + "NET_TEST:late:FAIL:missing\n", 0, "runner", "fail"),
             ]:
                 with self.subTest(name=name):
                     self.assertEqual(capture(name, serial, code, command)["verdict"], verdict)
                     self.assertEqual((json_index.read_bytes(), md_index.read_bytes()), before)
+
+            for name, serial in [
+                ("network", "NET_TESTS_START\nNET_TEST:network:PASS:ready\nNET_TESTS_COMPLETE\n"),
+                ("cold-boots", START + PASS + START + START + COMPLETE),
+            ]:
+                with self.subTest(name=name):
+                    summary = capture(name, serial.replace("\n", "\r\n"))
+                    self.assertEqual(summary["verdict"], "pass")
+                    capture_dir = root / "captures" / name
+                    entry = json.loads(json_index.read_text(encoding="utf-8"))["flows"][FLOW]
+                    self.assertEqual(Path(entry["capture_dir"]), capture_dir)
+                    self.assertIn(f"`{capture_dir}`", md_index.read_text(encoding="utf-8"))
+
+            optional = capture("optional", START + PASS + "FUNC_TEST:optional:SKIP:no hardware\n" + COMPLETE)
+            self.assertEqual(optional["verdict"], "pass")
+            self.assertEqual(optional["test_counts"]["skip"], 1)
 
 
 if __name__ == "__main__":
