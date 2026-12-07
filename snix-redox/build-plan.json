@@ -20,8 +20,8 @@
     "snix-store": "path+file:///home/brittonr/git/redox/snix-redox/upstream/store#snix-store@0.1.0",
     "snix-tracing": "path+file:///home/brittonr/git/redox/snix-redox/upstream/tracing#snix-tracing@0.1.0"
   },
-  "cargoLockHash": "5a3d57140e1de3e9751a86ac78257890a9a1def3fabeb79174760f576051087f",
-  "inputsHash": "dc80a3119448da11cc6d0f59b2eaf95ee8a5036215da35884c72a9f054a78d36",
+  "cargoLockHash": "86e35f0fa567617a43f7fda0a9771e4ca50085ddf26e43a2dabd2790948a7eb5",
+  "inputsHash": "713a0e7993d468f78128608e7ccda54fbf7d4a47be02dd92963089185480352b",
   "crates": {
     "git+https://github.com/tvlfyi/wu-manber.git#wu-manber@0.1.0": {
       "crateName": "wu-manber",
@@ -94,8 +94,8 @@
           "externCrateName": "genawaiter"
         },
         {
-          "packageId": "registry+https://github.com/rust-lang/crates.io-index#lzma-rs@0.3.0",
-          "externCrateName": "lzma_rs"
+          "packageId": "registry+https://github.com/rust-lang/crates.io-index#liblzma@0.4.6",
+          "externCrateName": "liblzma"
         },
         {
           "packageId": "registry+https://github.com/rust-lang/crates.io-index#minreq@2.14.1",
@@ -2588,37 +2588,6 @@
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/BurntSushi/bstr"
     },
-    "registry+https://github.com/rust-lang/crates.io-index#byteorder@1.5.0": {
-      "crateName": "byteorder",
-      "version": "1.5.0",
-      "edition": "2021",
-      "sha256": "1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b",
-      "source": {
-        "type": "crates-io"
-      },
-      "features": [
-        "default",
-        "std"
-      ],
-      "dependencies": [],
-      "buildDependencies": [],
-      "procMacro": false,
-      "build": null,
-      "libPath": null,
-      "libName": null,
-      "libCrateTypes": [
-        "lib"
-      ],
-      "crateBin": [],
-      "links": null,
-      "authors": [
-        "Andrew Gallant <jamslam@gmail.com>"
-      ],
-      "description": "Library for reading/writing numbers in big-endian and little-endian.",
-      "homepage": "https://github.com/BurntSushi/byteorder",
-      "license": "Unlicense OR MIT",
-      "repository": "https://github.com/BurntSushi/byteorder"
-    },
     "registry+https://github.com/rust-lang/crates.io-index#bytes@1.11.1": {
       "crateName": "bytes",
       "version": "1.11.1",
@@ -3469,33 +3438,6 @@
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/RustCrypto/utils"
     },
-    "registry+https://github.com/rust-lang/crates.io-index#crc-catalog@2.5.0": {
-      "crateName": "crc-catalog",
-      "version": "2.5.0",
-      "edition": "2018",
-      "sha256": "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853",
-      "source": {
-        "type": "crates-io"
-      },
-      "features": [],
-      "dependencies": [],
-      "buildDependencies": [],
-      "procMacro": false,
-      "build": null,
-      "libPath": null,
-      "libName": null,
-      "libCrateTypes": [
-        "lib"
-      ],
-      "crateBin": [],
-      "links": null,
-      "authors": [
-        "Akhil Velagapudi <akhilvelagapudi@gmail.com>"
-      ],
-      "description": "Catalog of CRC algorithms (generated from http://reveng.sourceforge.net/crc-catalogue) expressed as simple Rust structs.",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/akhilles/crc-catalog.git"
-    },
     "registry+https://github.com/rust-lang/crates.io-index#crc32fast@1.5.0": {
       "crateName": "crc32fast",
       "version": "1.5.0",
@@ -3532,39 +3474,6 @@
       "description": "Fast, SIMD-accelerated CRC32 (IEEE) checksum computation",
       "license": "MIT OR Apache-2.0",
       "repository": "https://github.com/srijs/rust-crc32fast"
-    },
-    "registry+https://github.com/rust-lang/crates.io-index#crc@3.4.0": {
-      "crateName": "crc",
-      "version": "3.4.0",
-      "edition": "2021",
-      "sha256": "5eb8a2a1cd12ab0d987a5d5e825195d372001a4094a0376319d5a0ad71c1ba0d",
-      "source": {
-        "type": "crates-io"
-      },
-      "features": [],
-      "dependencies": [
-        {
-          "packageId": "registry+https://github.com/rust-lang/crates.io-index#crc-catalog@2.5.0",
-          "externCrateName": "crc_catalog"
-        }
-      ],
-      "buildDependencies": [],
-      "procMacro": false,
-      "build": null,
-      "libPath": null,
-      "libName": null,
-      "libCrateTypes": [
-        "lib"
-      ],
-      "crateBin": [],
-      "links": null,
-      "authors": [
-        "Rui Hu <code@mrhooray.com>",
-        "Akhil Velagapudi <4@4khil.com>"
-      ],
-      "description": "Rust implementation of CRC with support of various standards",
-      "license": "MIT OR Apache-2.0",
-      "repository": "https://github.com/mrhooray/crc-rs.git"
     },
     "registry+https://github.com/rust-lang/crates.io-index#crossbeam-deque@0.8.6": {
       "crateName": "crossbeam-deque",
@@ -7599,42 +7508,6 @@
       "homepage": "https://github.com/jeromefroe/lru-rs",
       "license": "MIT",
       "repository": "https://github.com/jeromefroe/lru-rs.git"
-    },
-    "registry+https://github.com/rust-lang/crates.io-index#lzma-rs@0.3.0": {
-      "crateName": "lzma-rs",
-      "version": "0.3.0",
-      "edition": "2018",
-      "sha256": "297e814c836ae64db86b36cf2a557ba54368d03f6afcd7d947c266692f71115e",
-      "source": {
-        "type": "crates-io"
-      },
-      "features": [],
-      "dependencies": [
-        {
-          "packageId": "registry+https://github.com/rust-lang/crates.io-index#byteorder@1.5.0",
-          "externCrateName": "byteorder"
-        },
-        {
-          "packageId": "registry+https://github.com/rust-lang/crates.io-index#crc@3.4.0",
-          "externCrateName": "crc"
-        }
-      ],
-      "buildDependencies": [],
-      "procMacro": false,
-      "build": null,
-      "libPath": null,
-      "libName": null,
-      "libCrateTypes": [
-        "lib"
-      ],
-      "crateBin": [],
-      "links": null,
-      "authors": [
-        "Guillaume Endignoux <ggendx@gmail.com>"
-      ],
-      "description": "A codec for LZMA, LZMA2 and XZ written in pure Rust",
-      "license": "MIT",
-      "repository": "https://github.com/gendx/lzma-rs"
     },
     "registry+https://github.com/rust-lang/crates.io-index#matchers@0.2.0": {
       "crateName": "matchers",

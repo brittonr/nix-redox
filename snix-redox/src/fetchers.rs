@@ -460,11 +460,8 @@ fn decompress_reader(
     if url.ends_with(".gz") || url.ends_with(".tgz") {
         Ok(Box::new(flate2::read::GzDecoder::new(reader)))
     } else if url.ends_with(".xz") || url.ends_with(".txz") {
-        let mut input = std::io::BufReader::new(reader);
-        let mut output = Vec::new();
-        lzma_rs::xz_decompress(&mut input, &mut output)
-            .map_err(|e| format!("xz decompression failed: {e}"))?;
-        Ok(Box::new(std::io::Cursor::new(output)))
+        // Stream: memory stays bounded by the dictionary, not the archive.
+        Ok(Box::new(liblzma::read::XzDecoder::new_multi_decoder(reader)))
     } else if url.ends_with(".bz2") || url.ends_with(".tbz2") {
         Ok(Box::new(bzip2_rs::DecoderReader::new(reader)))
     } else if url.ends_with(".zst") || url.ends_with(".zstd") {
@@ -645,6 +642,37 @@ mod tests {
 
         // "nixpkgs-abc123/" stripped, nested structure preserved
         assert!(out.join("pkgs/tools/rg.nix").exists());
+    }
+
+    #[test]
+    fn xz_decompression_streams_and_rejects_truncation() {
+        use std::io::{Read, Write};
+        // Incompressible bytes keep the compressed size close to the input's.
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let data: Vec<u8> = (0..(4 << 20))
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state as u8
+            })
+            .collect();
+        let mut encoder = liblzma::write::XzEncoder::new(Vec::new(), 0);
+        encoder.write_all(&data).unwrap();
+        let compressed = encoder.finish().unwrap();
+        // Output must arrive before the input ends: decoding the whole archive
+        // first would hold a multi-gigabyte source tarball in memory.
+        let truncated = compressed[..compressed.len() / 2].to_vec();
+        let mut reader = decompress_reader(
+            "https://example.invalid/src.tar.xz",
+            std::io::Cursor::new(truncated),
+        )
+        .unwrap();
+        let mut prefix = vec![0; 1 << 20];
+        reader.read_exact(&mut prefix).unwrap();
+        assert_eq!(prefix, data[..1 << 20]);
+        let mut rest = Vec::new();
+        assert!(reader.read_to_end(&mut rest).is_err());
     }
 
     // ── eval integration (upstream builtins) ───────────────────────────

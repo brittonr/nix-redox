@@ -143,6 +143,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `native-rebuild-test --resume-disk` can resume a stopped seed-phase disk
+  again. The interrupted-build check failed on the fixture directory an earlier
+  attempt left; each attempt now takes a fresh directory, and so a fresh
+  derivation and output.
+
+- Snix streams `.xz` tarballs and NARs through liblzma, which it already built,
+  instead of decoding the whole archive into memory first. Rust's source
+  tarball is a single 3.8 GB xz block and exhausted an 8 GiB guest.
+
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 

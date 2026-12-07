@@ -134,9 +134,14 @@ proof_esp_device() (
 )
 
 interrupted_output_retry() {
-  local fixture output marker hash info retry_dir
-  # Redox has no mktemp; the pinned mkdir fails if a previous run left this.
-  retry_dir=$work/interrupted-output-retry
+  local fixture output marker hash info retry_dir attempt=0
+  # Redox has no mktemp. A resumed seed disk keeps an earlier attempt's fixture,
+  # whose output may already be registered, so each attempt takes the next free
+  # directory: its marker path gives a new derivation and output path.
+  while [[ -e $work/interrupted-output-retry-$attempt ]]; do
+    attempt=$((attempt + 1))
+  done
+  retry_dir=$work/interrupted-output-retry-$attempt
   mkdir "$retry_dir"
   fixture=$retry_dir/retry.nix
   marker=$retry_dir/mode
