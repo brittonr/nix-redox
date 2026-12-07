@@ -3236,6 +3236,13 @@ TOMLEOF
                           export CARGO_INCREMENTAL=0
                           export RAYON_NUM_THREADS=4
                           export RUST_BACKTRACE=1
+                          export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+                          export GIT_SSL_CAINFO=$SSL_CERT_FILE
+                          # --source-mirror: pristine sources at 10.0.2.100 only.
+                          if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+                            export REDOX_SOURCE_MIRROR=http://10.0.2.100
+                            echo "FUNC_TEST:guest-source-mirror:PASS"
+                          fi
                           rm -f /tmp/.cc-wrapper-raw-args /tmp/.cc-wrapper-stderr /tmp/.cc-wrapper-shared-cmd /tmp/.cc-wrapper-last-err /tmp/snix-compile-output /tmp/snix-compile-err /tmp/snix-rustc.log 2>/dev/null
                           : > /tmp/snix-compile-output
                           : > /tmp/snix-compile-err
@@ -3446,6 +3453,12 @@ TOMLEOF
                         /nix/system/profile/bin/bash -c '
                             if [ ! -e /etc/snix-second-build/marker ]; then
                               exit 0
+                            fi
+                            export PATH=/nix/system/profile/bin:/bin:/usr/bin
+                            export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+                            export GIT_SSL_CAINFO=$SSL_CERT_FILE
+                            if curl -sf -o /dev/null http://10.0.2.100/redox-source-mirror; then
+                              export REDOX_SOURCE_MIRROR=http://10.0.2.100
                             fi
                             SECONDDIR=/tmp/snix-second-build
                             rm -rf "$SECONDDIR"
@@ -3825,5 +3838,14 @@ selfHosting
         else
           [ ]
       );
+  };
+
+  # The Snix builds fetch pinned sources and crates over QEMU's user-mode
+  # network, or from the source mirror when the runner serves one.
+  "/networking" = (selfHosting."/networking" or { }) // {
+    enable = true;
+    mode = "auto";
+    dns = [ "10.0.2.3" ];
+    defaultRouter = "10.0.2.2";
   };
 }
