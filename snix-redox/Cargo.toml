@@ -222,9 +222,10 @@ minreq = { version = "2.14", default-features = false, features = ["https"] }
 # Other existing sync download paths still use ureq for now.
 ureq = { version = "3.0", default-features = false, features = ["rustls"] }
 
-# === Compression for NAR files (pure Rust) ===
+# === Compression for NAR files and source tarballs ===
 ruzstd = "0.8"
-lzma-rs = "0.3"
+# Streaming xz; async-compression already builds this binding to C liblzma.
+liblzma = "0.4"
 bzip2-rs = "0.1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 

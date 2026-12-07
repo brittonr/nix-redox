@@ -159,13 +159,7 @@ fn do_extraction(
                 ruzstd::decoding::StreamingDecoder::new(reader)
                     .map_err(|e| ExtractError::Io(format!("zstd init: {e}")))?,
             ),
-            Some("xz") => {
-                let mut input = BufReader::new(reader);
-                let mut output = Vec::new();
-                lzma_rs::xz_decompress(&mut input, &mut output)
-                    .map_err(|e| ExtractError::Io(format!("xz decompress: {e}")))?;
-                Box::new(std::io::Cursor::new(output))
-            }
+            Some("xz") => Box::new(liblzma::bufread::XzDecoder::new_multi_decoder(reader)),
             Some("bz2") => Box::new(bzip2_rs::DecoderReader::new(reader)),
             _ => Box::new(reader),
         };

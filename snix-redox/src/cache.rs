@@ -187,16 +187,10 @@ fn fetch_inner(
     let resp = ureq::get(&nar_url).call()?;
     let reader = resp.into_body().into_reader();
 
-    // Decompress based on compression type (pure Rust decompressors)
+    // Decompress as a stream: a NAR can be larger than the guest's memory.
     let decompressed: Box<dyn Read> = match narinfo.compression {
         None | Some("none") => Box::new(reader),
-        Some("xz") => {
-            let mut input = io::BufReader::new(reader);
-            let mut output = Vec::new();
-            lzma_rs::xz_decompress(&mut input, &mut output)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("xz: {e}")))?;
-            Box::new(io::Cursor::new(output))
-        }
+        Some("xz") => Box::new(liblzma::read::XzDecoder::new_multi_decoder(reader)),
         Some("zstd") | Some("zst") => Box::new(
             ruzstd::decoding::StreamingDecoder::new(reader)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("zstd: {e}")))?,
@@ -431,19 +425,6 @@ mod tests {
 
         let toolong = "/nix/store/00bgd045z0d4icpbc2yyz4gx48ak44la-".to_string() + &"x".repeat(300);
         assert!(StorePath::<String>::from_absolute_path(toolong.as_bytes()).is_err());
-    }
-
-    #[test]
-    fn xz_decompression_roundtrip() {
-        let original = b"test data for xz compression";
-
-        let mut compressed = Vec::new();
-        lzma_rs::xz_compress(&mut &original[..], &mut compressed).unwrap();
-
-        let mut decompressed = Vec::new();
-        lzma_rs::xz_decompress(&mut &compressed[..], &mut decompressed).unwrap();
-
-        assert_eq!(decompressed, original);
     }
 
     #[test]

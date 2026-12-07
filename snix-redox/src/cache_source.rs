@@ -193,13 +193,7 @@ impl CacheSource {
                 ruzstd::decoding::StreamingDecoder::new(reader)
                     .map_err(|e| format!("zstd decompression error: {e}"))?,
             )),
-            Some("xz") => {
-                let mut input = BufReader::new(reader);
-                let mut output = Vec::new();
-                lzma_rs::xz_decompress(&mut input, &mut output)
-                    .map_err(|e| format!("xz decompression error: {e}"))?;
-                Ok(Box::new(io::Cursor::new(output)))
-            }
+            Some("xz") => Ok(Box::new(liblzma::read::XzDecoder::new_multi_decoder(reader))),
             Some("bzip2") | Some("bz2") => Ok(Box::new(bzip2_rs::DecoderReader::new(reader))),
             Some(other) => Err(format!("unsupported compression: {other}").into()),
         }
