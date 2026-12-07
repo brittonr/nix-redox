@@ -343,6 +343,9 @@ let
       BOOTLOADER_SOURCE=${lib.escapeShellArg (if diskOnly then "" else "${bootloader}/boot/EFI/BOOT/BOOTX64.EFI")}
       QEMU_EXTRA_ARGS=( ${extraArgs} )
       redox_vm_validate_qemu_extra "''${QEMU_EXTRA_ARGS[@]}" || exit $?
+      # Test disks are disposable copies, so ignore guest flushes: with
+      # QEMU's default cache mode every RedoxFS sync became a host fdatasync
+      # and left the vCPUs idle. Native boot proofs keep writethrough.
       VM_COMMAND=(
         ${pkgs.qemu}/bin/qemu-system-x86_64
         -M "$MACHINE_TYPE"
@@ -356,7 +359,7 @@ let
         -device isa-debug-exit,iobase=0xf4,iosize=0x04
         -bios "$OVMF"
         ${lib.optionalString (!diskOnly) "-kernel ${bootloader}/boot/EFI/BOOT/BOOTX64.EFI"}
-        -drive file="$IMAGE",format=raw,if=none,id=disk0${lib.optionalString diskOnly ",cache=writethrough"}
+        -drive file="$IMAGE",format=raw,if=none,id=disk0,${if diskOnly then "cache=writethrough" else "cache=unsafe"}
         -device virtio-blk-pci,drive=disk0
         -display none
         -vga none

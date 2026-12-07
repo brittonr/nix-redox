@@ -143,6 +143,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Disposable test-VM disks ignore guest flushes (`cache=unsafe`). Under KVM
+  on an ext4 host, every RedoxFS flush became a host `fdatasync`: a native
+  LLVM proof spent hours unpacking sources while its vCPUs sat idle. Native
+  boot proofs keep `cache=writethrough`.
+
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 
