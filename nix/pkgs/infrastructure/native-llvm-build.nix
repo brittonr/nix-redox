@@ -17,6 +17,8 @@ let
   lib = "${sysroot}/lib";
   resourceFlags = "-no-canonical-prefixes -resource-dir ${tools.llvm}/lib/clang/21";
   cxxFlags = "--driver-mode=g++ ${resourceFlags} -U__unix__ -U__unix -Uunix -U__FLOAT128__ -U__SIZEOF_FLOAT128__ -D__redox__ -D_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE -nostdlibinc -isystem ${libcxx}/include/c++/v1 -isystem ${sysroot}/include -include ${sources.llvmRuntimes}/wchar_compat.h -std=gnu++17 -fPIC";
+  # Assembler sources (LLVM's BLAKE3 .S files) need these too: a bare clang
+  # cannot locate itself on Redox to run its -cc1as job.
   cFlags = "${resourceFlags} -D__redox__ -nostdlibinc -isystem ${sysroot}/include -fPIC";
   # Keep CRT objects before objects and the libraries after them. Unlike a
   # cross build, native tablegen uses the same compiler and target as LLVM.
@@ -81,6 +83,7 @@ let
         -DCMAKE_AR=${tools.llvm}/bin/llvm-ar -DCMAKE_RANLIB=${tools.llvm}/bin/llvm-ranlib \
         -DCMAKE_NM=${tools.llvm}/bin/llvm-nm -DCMAKE_LINKER=${linker} \
         "-DCMAKE_C_FLAGS=${cFlags}" "-DCMAKE_CXX_FLAGS=${cxxFlags}" \
+        "-DCMAKE_ASM_FLAGS=${cFlags}" -DCMAKE_ASM_COMPILER_TARGET=${target} \
         "-DCMAKE_EXE_LINKER_FLAGS=${linkFlags}" \
         -DPython3_EXECUTABLE=${cpython}/bin/python3 \
         '-DLLVM_ENABLE_PROJECTS=clang;lld' -DLLVM_TARGETS_TO_BUILD=X86 \

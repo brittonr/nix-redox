@@ -143,6 +143,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The native LLVM build gives CMake's assembler the C flags and target. LLVM's
+  BLAKE3 `.S` files compiled with a bare clang that could not locate itself
+  on Redox to run `-cc1as`; under Ninja the job never finished, so the build
+  stopped at edge 171 of 4159 on every host.
+
 - The Snix host test check includes the protobuf build dependencies and the
   Git tools required by its local-repository fixtures.
 
